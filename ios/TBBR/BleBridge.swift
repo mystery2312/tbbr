@@ -42,7 +42,7 @@ final class BleBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     }
 
     private func state(_ s: String, _ v: String) {
-        call("state", "'\(s)'", v)
+        call("state", "'\(s)', \(v)")
     }
 
     func handle(_ body: Any) {
