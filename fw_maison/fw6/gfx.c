@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* gfx.c : rendu lissé ligne par ligne, en calcul entier (aucun flottant par pixel).
  * Chaque élément calcule une couverture 0..16 par pixel (distance signée au bord, en 1/16 px), puis mélange en RGB888.
  * Les éléments sont composés dans l'ordre d'ajout (comme le SVG de ecran.js). */
@@ -22,7 +23,7 @@ struct op {
 #define MAX_OPS 260
 #define MAX_PTS 1400
 #define MAX_TXT 1200
-#define GFXBSS __attribute__((section(".gfxbss")))
+#define GFXBSS MM_GFXBSS
 static struct op ops[MAX_OPS] GFXBSS;
 static s16 pts[MAX_PTS * 2] GFXBSS;
 static char txt[MAX_TXT] GFXBSS;

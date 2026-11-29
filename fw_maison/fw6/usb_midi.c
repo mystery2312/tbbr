@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* usb_midi.c : périphérique USB MIDI 1.0 « compatible classe » (aucun pilote nécessaire) sur USB0 (full speed),
  * au-dessus du pilote bas niveau du SDK JieLi AC79 (usb.c / usb_setup.c / usb_phy.c, Apache-2.0).
  * Tout est scruté depuis la boucle principale (usb_midi_poll), sans interruption.
@@ -41,17 +42,44 @@ extern volatile u32 jiffies;
 void proto_sysex(const u8 *msg, u32 len);           /* proto.c : message complet F0 ... F7 */
 void proto_midi_program(int ch, int prog);           /* proto.c : Program Change d'un pédalier externe -> preset */
 
+#ifdef USB_JL_LAYOUT
+/* Présentation USB du firmware d'origine (descripteur MIDI standard du SDK JieLi, relevé dans la V19) : VID/PID 4C4A:4155,
+   UNE interface MIDIStreaming (sans Audio Control), points de sortie 4, prises 1/2/7/8. Le M-VAVE Chocolate (hôte USB)
+   ne reconnaît que cette présentation ; le nom « BlackBox Custom » est gardé (app, installateur, outils). */
+#define EP_MIDI 4
+#else
 #define EP_MIDI 1
+#endif
 #define MAXP    64
 
 /* ---- descripteurs ---- */
 static const u8 dev_desc[18] = {
     18, 1, 0x00, 0x02,      /* USB 2.0 (full speed) */
     0, 0, 0, 64,            /* classe définie par interface, EP0 64 o */
+#ifdef USB_JL_LAYOUT
+    0x4A, 0x4C, 0x55, 0x41, /* VID 0x4C4A, PID 0x4155 (SDK JieLi, comme le firmware d'origine) */
+#else
     0x09, 0x12, 0x01, 0x00, /* VID 0x1209, PID 0x0001 (pid.codes, test) */
+#endif
     0x00, 0x01,             /* bcdDevice 1.00 */
     1, 2, 3, 1
 };
+#ifdef USB_JL_LAYOUT
+#define CFG_LEN (9 + 9 + 7 + 6 + 9 + 9 + 6 + 9 + 5 + 9 + 5)
+static const u8 cfg_desc[CFG_LEN] = {
+    9, 2, CFG_LEN & 0xFF, CFG_LEN >> 8, 1, 1, 0, 0x80, 50,          /* configuration : 1 interface, alim. bus 100 mA */
+    9, 4, 0, 0, 2, 1, 3, 0, 0,                                        /* interface 0 : MIDIStreaming, 2 points de sortie */
+    7, 0x24, 1, 0x00, 0x01, 65, 0,                                    /* en-tête MS, longueur totale 65 */
+    6, 0x24, 2, 1, 1, 0,                                              /* MIDI IN jack intégré, id 1 */
+    9, 0x24, 3, 2, 2, 1, 1, 1, 0,                                     /* MIDI OUT jack externe, id 2 <- 1 */
+    9, 0x24, 3, 1, 8, 1, 7, 1, 0,                                     /* MIDI OUT jack intégré, id 8 <- 7 */
+    6, 0x24, 2, 2, 7, 0,                                              /* MIDI IN jack externe, id 7 */
+    9, 5, EP_MIDI, 2, MAXP, 0, 0, 0, 0,                               /* EP4 OUT bulk */
+    5, 0x25, 1, 1, 1,                                                 /*   -> jack 1 */
+    9, 5, 0x80 | EP_MIDI, 2, MAXP, 0, 0, 0, 0,                        /* EP4 IN bulk */
+    5, 0x25, 1, 1, 8,                                                 /*   <- jack 8 */
+};
+#else
 #define CFG_LEN (9 + 9 + 9 + 9 + 7 + 6 + 6 + 9 + 9 + 9 + 5 + 9 + 5)
 static const u8 cfg_desc[CFG_LEN] = {
     9, 2, CFG_LEN & 0xFF, CFG_LEN >> 8, 2, 1, 0, 0x80, 50,          /* configuration : 2 interfaces, alim. bus 100 mA */
@@ -70,22 +98,36 @@ static const u8 cfg_desc[CFG_LEN] = {
     9, 5, 0x80 | EP_MIDI, 2, MAXP, 0, 0, 0, 0,                        /* EP1 IN bulk */
     5, 0x25, 1, 1, 3,                                                 /*   <- jack 3 */
 };
+#endif
 static void put_str(u8 *p, const char *s)
 {
     u32 n = 0;
     while (s[n]) { p[2 + 2 * n] = (u8)s[n]; p[3 + 2 * n] = 0; n++; }
     p[0] = (u8)(2 + 2 * n); p[1] = 3;
 }
-void get_device_descriptor(u8 *p, usb_dev id) { u32 i; (void)id; for (i = 0; i < 18; i++) p[i] = dev_desc[i]; }
-void get_language_str(u8 *p) { p[0] = 4; p[1] = 3; p[2] = 0x09; p[3] = 0x04; }
-void get_manufacture_str(u8 *p) { put_str(p, "fw maison"); }
-void get_product_str(u8 *p) { put_str(p, "BlackBox Custom"); }
-void get_iserialnumber_str(u8 *p) { put_str(p, "BBC0001"); }
+#ifdef TBBR_RTOS
+/* fw7 (diagnostic du M-VAVE Chocolate) : journal USB en RAM, lisible par la commande 0x15 (tbbr_usblog dans le .elf).
+   [0] = nombre d'entrées (256 au plus, les premières gardées) ; [1..3] = compteurs ; [4..] = (étiquette << 24) | données :
+   01 descripteur d'appareil, 02 langue, 03 fabricant, 04 produit, 05 n° de série, 06 configuration (taille demandée),
+   07 points de sortie prêts, 08 remise à zéro du bus, 1c paquet MIDI de code c (3 octets). */
+volatile u32 tbbr_usblog[4 + 512];                                 /* tampon circulaire de 512 entrées ; [1] = paquets MIDI depuis la dernière remise à zéro du bus (64 notés au plus) */
+#define ULOG(tag, v) do { u32 i_ = tbbr_usblog[0]; if ((tag) < 0x10 || tbbr_usblog[1]++ < 64u) { tbbr_usblog[4 + (i_ & 511u)] = ((u32)(tag) << 24) | ((u32)(v) & 0xFFFFFFu); tbbr_usblog[0] = i_ + 1; } } while (0)
+#define ULOG_NEWBUS() (tbbr_usblog[1] = 0)
+#else
+#define ULOG(tag, v) do { } while (0)
+#define ULOG_NEWBUS() do { } while (0)
+#endif
+void get_device_descriptor(u8 *p, usb_dev id) { u32 i; (void)id; ULOG(1, 0); for (i = 0; i < 18; i++) p[i] = dev_desc[i]; }
+void get_language_str(u8 *p) { ULOG(2, 0); p[0] = 4; p[1] = 3; p[2] = 0x09; p[3] = 0x04; }
+void get_manufacture_str(u8 *p) { ULOG(3, 0); put_str(p, "fw maison"); }
+void get_product_str(u8 *p) { ULOG(4, 0); put_str(p, "BlackBox Custom"); }
+void get_iserialnumber_str(u8 *p) { ULOG(5, 0); put_str(p, "BBC0001"); }
 void get_string_ee(u8 *p) { p[0] = 2; p[1] = 3; }
 u32 set_descriptor(usb_dev id, u32 cls, u8 *p, u32 max)
 {
     u32 i;
     (void)id; (void)cls;
+    ULOG(6, max);
     for (i = 0; i < CFG_LEN && i < max; i++) p[i] = cfg_desc[i];
     return CFG_LEN;
 }
@@ -106,7 +148,7 @@ static u8 syx[SYX_MAX];
 static u32 syx_len, syx_on;
 
 #define TXQ 4096                                                    /* paquets USB-MIDI de 4 o, en octets (puissance de 2) */
-static u8 txq[TXQ] __attribute__((section(".gfxbss")));             /* région GFX : la RAM principale est pleine */
+static u8 txq[TXQ] MM_GFXBSS;             /* région GFX : la RAM principale est pleine */
 static u32 txq_r, txq_w;
 
 static void midi_ep_init(struct usb_device_t *d, u32 itf)
@@ -115,6 +157,7 @@ static void midi_ep_init(struct usb_device_t *d, u32 itf)
     usb_g_ep_config(0, 0x80 | EP_MIDI, 2, 0, in_dma, MAXP);
     usb_g_ep_config(0, EP_MIDI, 2, 1, out_dma, MAXP);
     usb_enable_ep(0, EP_MIDI);
+    ULOG(7, itf);
     ep_ready = 1;
     stat_resets++;
 }
@@ -133,7 +176,11 @@ void usb_midi_init(void)
     usb_clr_intr_rxe(0, -1);
     usb_set_intr_txe(0, 0);
     usb_set_intr_rxe(0, 0);
+#ifdef USB_JL_LAYOUT
+    usb_set_reset_hander(0, 0, midi_ep_init);                       /* une seule interface : MIDIStreaming = 0 */
+#else
     usb_set_reset_hander(0, 1, midi_ep_init);
+#endif
 }
 
 /* ---- réception : paquets USB-MIDI -> SysEx ---- */
@@ -149,6 +196,7 @@ static void rx_packets(const u8 *p, u32 n)
     u32 i;
     for (i = 0; i + 4 <= n; i += 4) {
         u32 cin = p[i] & 0x0F;
+        ULOG(0x10 | cin, ((u32)p[i + 1] << 16) | ((u32)p[i + 2] << 8) | p[i + 3]);
         if (cin == 0x4 || cin == 0x7) { syx_byte(p[i + 1]); syx_byte(p[i + 2]); syx_byte(p[i + 3]); }
         else if (cin == 0x5) syx_byte(p[i + 1]);
         else if (cin == 0x6) { syx_byte(p[i + 1]); syx_byte(p[i + 2]); }
@@ -194,7 +242,7 @@ void usb_midi_poll(void)
     usb_read_intr(0, &iu, &it, &ir);
     usb_read_intre(0, &eu, &et, &er);
     iu &= eu; it &= et; ir &= er;
-    if (iu & (1u << 2)) { ep_ready = 0; usb_reset_interface(d); }  /* remise à zéro du bus */
+    if (iu & (1u << 2)) { ep_ready = 0; ULOG(8, 0); ULOG_NEWBUS(); usb_reset_interface(d); }  /* remise à zéro du bus */
     if (it & 1u) { usb_control_transfer(d); stat_ctrl++; }
     if (ir & (1u << EP_MIDI)) {
         u32 n = usb_g_bulk_read(0, EP_MIDI, rx_pkt, MAXP, 0);

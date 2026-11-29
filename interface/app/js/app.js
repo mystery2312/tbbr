@@ -41,12 +41,15 @@ const L = (lane, col) => LANE_LETTERS[lane] + (col + 1);
  * État persistant
  * ========================================================= */
 const LS_KEY = 'tbbr.state.v1';
+/* liaison série BLE du firmware fw7 (service 0xAE30 : écriture 0xAE01, notifications 0xAE02, nom « TBBR BlackBox ») */
 const GATT_DEFAULT = {
-  namePrefix: 'BlackBox',
-  service: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
-  rx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
-  tx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',
+  namePrefix: 'TBBR',
+  service: '0000ae30-0000-1000-8000-00805f9b34fb',
+  rx: '0000ae01-0000-1000-8000-00805f9b34fb',
+  tx: '0000ae02-0000-1000-8000-00805f9b34fb',
 };
+/* réglages enregistrés avec les anciennes valeurs par défaut (UUID type Nordic, préfixe « BlackBox ») : remplacés */
+const gattMigrate = g => (!g || !g.service || /^6e40000[123]-/i.test(g.service)) ? { ...GATT_DEFAULT } : { ...GATT_DEFAULT, ...g };
 const defaultGlobals = () => ({
   inGain: 0, inZ: 0, outLevel: 0, phones: 70, outMode: 0,
   inGateOn: true, inGate: -68,
@@ -64,7 +67,7 @@ function loadState() {
     const j = JSON.parse(localStorage.getItem(LS_KEY));
     if (j && j.v === 1 && Array.isArray(j.presets) && j.presets.length === PRESETS) {
       j.globals = { ...defaultGlobals(), ...j.globals };
-      j.globals.gatt = { ...GATT_DEFAULT, ...j.globals.gatt };
+      j.globals.gatt = gattMigrate(j.globals.gatt);
       if (!Array.isArray(j.irs) || j.irs.length !== IR_SLOTS) j.irs = factoryIRs();
       if (!Array.isArray(j.nams) || j.nams.length !== NAM_SLOTS) j.nams = Array(NAM_SLOTS).fill(null);
       return j;
@@ -99,6 +102,10 @@ const U = {
  * Accès au preset courant
  * ========================================================= */
 const P = () => S.presets[S.cur];
+/* nombre d'emplacements de la pédale connectée (INFO) : fw6 = 80 presets / 32 IR, fw7 (répartition 2) = 48 / 24 ;
+   l'état de l'app garde 80 / 32 entrées, seules les premières servent */
+const presetMax = () => Math.max(1, Math.min(PRESETS, (U.info && +U.info.presets) || PRESETS));
+const irMax = () => Math.max(1, Math.min(IR_SLOTS, (U.info && +U.info.irSlots) || IR_SLOTS));
 const scene = () => P().scenes[P().scene];
 const st = uid => scene().state[uid];
 function blocks(p = P()) {
@@ -261,7 +268,9 @@ async function connect(kind) {
   try { await t.connect(); }
   catch (e) {
     if (U.tx === t) { U.tx = null; setConn('off', 'Déconnecté'); }
-    if (e && e.name === 'NotFoundError') toast('Aucun appareil sélectionné');
+    if (e && e.name === 'NotFoundError' && t.kind === 'ble' && window.tbbrAndroidBle)   /* android-ble.js : recherche sans résultat */
+      toast(/éteint/.test(e.message || '') ? 'Bluetooth éteint : active-le puis réessaie' : 'Aucune pédale TBBR trouvée en Bluetooth (allumée, firmware avec Bluetooth ?)', 'err');
+    else if (e && e.name === 'NotFoundError') toast('Aucun appareil sélectionné');
     else toast('Connexion impossible : ' + (e && e.message || e), 'err');
     logSys('Échec de connexion : ' + (e && e.message || e));
   }
@@ -300,17 +309,17 @@ let askQ = Promise.resolve();
 /* une requête appartient à la connexion qui l'a lancée : si l'app change de transport (démo -> USB), elle s'arrête
    au lieu de bloquer la file et de retenter sur la nouvelle connexion */
 const sameLink = tx => connected() && U.tx === tx;
-function pedalAsk(cmd, payload, type, idx) {
+function pedalAsk(cmd, payload, type, idx, timeout = 4000, tries = 4) {
   const tx = U.tx;
   const job = askQ.then(async () => {
-    for (let t = 0; t < 4 && sameLink(tx); t++) {
+    for (let t = 0; t < tries && sameLink(tx); t++) {
       const r = await new Promise(res => {
         const w = { type, idx, res: null };
         const done = v => { const k = bigWaiters.indexOf(w); if (k >= 0) bigWaiters.splice(k, 1); nakHooks.delete(cmd); clearTimeout(tm); res(v); };
         w.res = done;
         bigWaiters.push(w);
         nakHooks.set(cmd, () => done(null));
-        const tm = setTimeout(() => done(null), 4000);
+        const tm = setTimeout(() => done(null), timeout);
         send(cmd, payload);
       });
       if (r) return r;
@@ -378,23 +387,31 @@ function applyList(j) {
   U.pedalIrCrc = Array.isArray(j.irCrc) ? j.irCrc.map(v => +v >>> 0) : null;
   persist();
 }
-/* relit l'état réel du preset en cours (i = son numéro) et l'affiche */
+let readCurBusy = false, readCurAgain = false;
+/* relit l'état réel du preset en cours (i = son numéro) et l'affiche ; une seule lecture à la fois */
 async function pedalReadCurrent(i) {
   if (!pedalOnline()) return false;                                  /* pédale simulée : rien à relire */
-  const d = await pedalAsk(CMD.PRESET_GET, [0x7F], CMD.PRESET_GET, 0x7F);
-  const c = d && decodeJSON(d);
-  if (!c) { toast('La pédale n\'a pas renvoyé son preset (réessaie)', 'err'); return false; }
-  const idx = clamp(i != null ? i : (c.i | 0), 0, PRESETS - 1);
-  S.presets[idx] = expandPreset(c);
-  S.cur = idx; U.sel = null;
-  if (c.mod) U.dirty.add(idx); else U.dirty.delete(idx);            /* modifié sur la pédale sans être sauvé */
-  hist.length = 0; fut.length = 0;
-  persist(); renderAll();
-  return true;
+  if (readCurBusy) { readCurAgain = true; return false; }           /* lecture déjà en cours : on la refera après */
+  readCurBusy = true;
+  try {
+    const d = await pedalAsk(CMD.PRESET_GET, [0x7F], CMD.PRESET_GET, 0x7F, 10000, 2);
+    const c = d && decodeJSON(d);
+    if (!c) { toast('La pédale n\'a pas renvoyé son preset (réessaie)', 'err'); return false; }
+    const idx = clamp(i != null ? i : (c.i | 0), 0, presetMax() - 1);
+    S.presets[idx] = expandPreset(c);
+    S.cur = idx; U.sel = null;
+    if (c.mod) U.dirty.add(idx); else U.dirty.delete(idx);            /* modifié sur la pédale sans être sauvé */
+    hist.length = 0; fut.length = 0;
+    persist(); renderAll();
+    return true;
+  } finally {
+    readCurBusy = false;
+    if (readCurAgain) { readCurAgain = false; setTimeout(() => pedalReadCurrent(S.cur), 120); }
+  }
 }
 async function pedalSync() {
   if (!pedalOnline()) return;
-  const l = await pedalAsk(CMD.PRESET_LIST, [], CMD.PRESET_LIST, 0);
+  const l = await pedalAsk(CMD.PRESET_LIST, [], CMD.PRESET_LIST, 0, 10000, 2);
   const j = l && decodeJSON(l);
   if (j) applyList(j); else toast('Liste des presets de la pédale illisible', 'err');
   await pedalReadCurrent(j && typeof j.cur === 'number' ? j.cur : null);
@@ -403,7 +420,7 @@ async function pedalSync() {
 function fromPedal(fr) {
   const d = fr.payload;
   if (fr.cmd === CMD.PRESET_SELECT && d.length >= 1) {             /* preset changé sur la pédale : on relit son état */
-    S.cur = ((d[0] % PRESETS) + PRESETS) % PRESETS; U.sel = null; persist();
+    S.cur = ((d[0] % presetMax()) + presetMax()) % presetMax(); U.sel = null; persist();
     renderAll();
     if (d[1] === 2) pedalSync();                                     /* sauvé depuis la façade : liste + état */
     else pedalReadCurrent(S.cur);
@@ -512,7 +529,7 @@ function logNode(e) {
  * Opérations sur les presets / blocs
  * ========================================================= */
 function selectPreset(i) {
-  S.cur = ((i % PRESETS) + PRESETS) % PRESETS;
+  S.cur = ((i % presetMax()) + presetMax()) % presetMax();
   U.sel = null;
   persist();
   if (pedalOnline() && U.info) {                                     /* la pédale charge SON preset, l'app l'affiche ensuite (démo : chemin hors ligne) */
@@ -848,7 +865,7 @@ function cleanParams(mid, src) {
     if (v == null) continue;
     if (pd.type === 'bool') out[pd.id] = !!v;
     else if (pd.type === 'nam') out[pd.id] = clamp(Math.round(+v) || 0, 0, NAM_SLOTS - 1);
-    else if (pd.type === 'ir') out[pd.id] = clamp(Math.round(+v) || 0, 0, IR_SLOTS - 1);
+    else if (pd.type === 'ir') out[pd.id] = clamp(Math.round(+v) || 0, 0, irMax() - 1);
     else if (pd.type === 'select') out[pd.id] = clamp(Math.round(+v) || 0, 0, pd.options.length - 1);
     else {
       const n = +v;
@@ -1004,7 +1021,7 @@ async function allocNamSlot(slot, a) {
 }
 function allocIrSlot(slot, a) {
   const pedalIr = pedalOnline() && Array.isArray(U.pedalIr) ? U.pedalIr : null;
-  const free = i => !S.irs[i] && !(pedalIr && pedalIr[i]);
+  const free = i => i < irMax() && !S.irs[i] && !(pedalIr && pedalIr[i]);
   if (a == null) {
     if (free(slot)) return { slot, created: false };
     const e = S.irs.findIndex((x, i) => free(i));
@@ -1218,6 +1235,7 @@ function renderDsp() {
 function renderSidebar() {
   const list = $('#presetList'), q = U.search.trim().toLowerCase(), frag = document.createDocumentFragment();
   S.presets.forEach((p, i) => {                                       /* 01 … 80, sans banques (comme le firmware d'origine) */
+    if (i >= presetMax()) return;                                     /* fw7 : 48 emplacements */
     if (q && !p.name.toLowerCase().includes(q) && !presetLabel(i).toLowerCase().includes(q)) return;
     frag.append(h('div', { class: 'prow' + (i === S.cur ? ' active' : '') + (U.empty.has(i) ? ' init' : ''), 'data-i': i },
       h('span', { class: 'pn' }, presetLabel(i)),
@@ -1695,7 +1713,7 @@ function paramControl(pd, value, onChange, color) {
   if (pd.type === 'ir') {
     return h('div', { class: 'pctl' },
       h('select', { onchange: e => { pushHist(); onChange(+e.target.value); } },
-        S.irs.map((ir, i) => ir ? h('option', { value: i, selected: i === value }, String(i + 1).padStart(2, '0') + ' · ' + ir.name) : null)),
+        S.irs.map((ir, i) => ir && i < irMax() ? h('option', { value: i, selected: i === value }, String(i + 1).padStart(2, '0') + ' · ' + ir.name) : null)),
       h('button', { class: 'btn sm ghost', onclick: () => { S.irSel = value; setView('ir'); } }, icon('wave'), 'Bibliothèque'),
       h('div', { class: 'k-label' }, 'Réponse impulsionnelle'));
   }
@@ -2180,8 +2198,8 @@ function renderIR() {
   const slot = S.irSel, ir = S.irs[slot];
   const page = h('div', { class: 'page' });
   page.append(h('div', { class: 'page-h' },
-    h('div', {}, h('h2', {}, 'Réponses impulsionnelles'), h('p', {}, IR_SLOTS + ' slots · 48 kHz mono · ' + ((U.info && U.info.irLen) || 2048) + ' points max. Glisse un .wav sur la zone pour le charger.'))));
-  const slots = h('div', { class: 'ir-slots' }, S.irs.map((x, i) => h('button', { class: 'ir-slot' + (i === slot ? ' active' : '') + (x ? '' : ' empty'), onclick: () => { S.irSel = i; persist(); renderIR(); } },
+    h('div', {}, h('h2', {}, 'Réponses impulsionnelles'), h('p', {}, irMax() + ' slots · 48 kHz mono · ' + ((U.info && U.info.irLen) || 2048) + ' points max. Glisse un .wav sur la zone pour le charger.'))));
+  const slots = h('div', { class: 'ir-slots' }, S.irs.slice(0, irMax()).map((x, i) => h('button', { class: 'ir-slot' + (i === slot ? ' active' : '') + (x ? '' : ' empty'), onclick: () => { S.irSel = i; persist(); renderIR(); } },
     h('b', {}, String(i + 1).padStart(2, '0')), h('span', {}, x ? x.name : 'Vide'), x && x.user ? h('em', { class: 'user' }, 'USER') : null)));
   const detail = h('div', { class: 'card' });
   if (ir) {
@@ -2533,7 +2551,7 @@ async function copyAllPresets() {
   if (!connected()) return;
   const prog = progressModal('Copie des presets dans la pédale');
   let ok = 0; const skipped = [];
-  for (let i = 0; i < PRESETS && !prog.cancelled && connected(); i++) {
+  for (let i = 0; i < presetMax() && !prog.cancelled && connected(); i++) {
     const p = S.presets[i], tooHeavy = dspLoad(p) > DSP_LOAD_MAX || namCount(p) > 1 || (namCount(p) && namCpu2() > 100);
     if (p.name === 'Init') { continue; }                            /* emplacements vides : ne pas les écrire (pas de doublons Init au footswitch) */
     if (tooHeavy) { skipped.push(presetLabel(i)); continue; }
@@ -2541,7 +2559,7 @@ async function copyAllPresets() {
     if (!await waitAck(CMD.PRESET_SET)) { skipped.push(presetLabel(i)); continue; }
     send(CMD.PRESET_SAVE, [i]);
     if (await waitAck(CMD.PRESET_SAVE, 6000)) { ok++; U.dirty.delete(i); } else skipped.push(presetLabel(i));
-    prog.set((i + 1) / PRESETS);
+    prog.set((i + 1) / presetMax());
   }
   prog.close();
   if (connected()) { if (syncPreset()) send(CMD.PRESET_SAVE, [S.cur]); setTimeout(() => send(CMD.HELLO, {}), 600); }   /* revient au preset affiché ; relit INFO */
@@ -2695,7 +2713,7 @@ async function restoreBackup() {
     if (j.format !== 'tbbr-backup' || !Array.isArray(j.presets)) throw new Error('format');
     if (!await confirmBox('Restaurer la sauvegarde ?', 'Les ' + PRESETS + ' presets, les réglages globaux, les IR et les captures NAM seront remplacés.', 'Restaurer')) return;
     S.presets = Array.from({ length: PRESETS }, (_, i) => j.presets[i] ? sanitizePreset(j.presets[i]) : initPreset());
-    S.globals = { ...defaultGlobals(), ...j.globals, gatt: { ...GATT_DEFAULT, ...(j.globals || {}).gatt } };
+    S.globals = { ...defaultGlobals(), ...j.globals, gatt: gattMigrate((j.globals || {}).gatt) };
     if (Array.isArray(j.irs) && j.irs.length === IR_SLOTS) S.irs = j.irs;
     if (Array.isArray(j.nams) && j.nams.length === NAM_SLOTS) {
       await idb.clear().catch(() => {});

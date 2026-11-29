@@ -34,21 +34,21 @@ typedef unsigned char u8;
 #define R_PD  5
 
 /* ---------------- carte mémoire ---------------- */
-#define DLY_BUF   ((s16 *)0x1C00000u)           /* 65536 échantillons (Q15) = 1,36 s */
-#define DLY_MASK  0xFFFFu
-#define REV_BUF   ((s32 *)0x1C20000u)           /* réverbe Q23 : 8 peignes + 4 passe-tout (~14 k x 4 o = 56 Ko) ; en 16 bits elle ne s'éteignait pas */
-#define CH_BUF    ((s32 *)0x1C30000u)           /* chorus : 2048 échantillons Q23 */
-#define CH_MASK   2047u
+#include "memmap.h"
 #define PT_LEN    128u
-#define PT_TX     ((volatile u32 *)0x1C50000u)
-#define PT_RX     ((volatile u32 *)0x1C52000u)
-#define RB        ((volatile u32 *)0x1C70000u)
+#define PT_TX     ((volatile u32 *)MM_PT_TX)
+#define PT_RX     ((volatile u32 *)MM_PT_RX)
+#define RB        ((volatile u32 *)MM_RB)
 enum { RB_MAGIC = 0, RB_BOOTS, RB_STAGE, RB_HALVES, RB_EXIT, RB_OVERRUNS, RB_TIMEOUTS, RB_PEAKIN, RB_PEAKOUT, RB_VOLADC,
        RB_LADDER, RB_FXMASK, RB_DRAW, RB_SPINBASE, RB_LOADNOW, RB_LOADMAX };
 #define RB_OVERLOADS 20                         /* nombre de coupures pour surcharge (RB[17..19] déjà pris) */
 enum { RB_PEXIT = 26, RB_PUP, RB_PSTAGE, RB_PMARK, RB_PLOAD };   /* démarrage précédent : cause, durée (blocs), étape, marqueur, charge max */
 #define FW_MAGIC 0x46573452u                    /* "R4WF" */
+#ifdef TBBR_RTOS
+#define FW_VERSION "TBBR fw7 0.3"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
+#else
 #define FW_VERSION "TBBR fw6 0.20"
+#endif
 #define FW_MHZ 396                                      /* horloge processeur (clock.c) */
 #include "catalog.h"
 #include "engine.h"
@@ -96,7 +96,7 @@ struct st {
     /* écran */
     u32 dirty, drawing, pix, d_fx, d_bypass, d_bar, d_load;
 };
-#define S ((struct st *)0x1C71000u)
+#define S ((struct st *)MM_ST)
 
 /* ---------------- watchdog / P33 / sortie vers UBOOT ---------------- */
 #define P33_SPI_CON (*(volatile u32 *)0x13E08u)
@@ -176,15 +176,17 @@ static u32 adc_read(u32 ch)
     return r;
 }
 
-/* pourcentage d'une Li-ion 3,7 V à partir de la tension (table interpolée) */
+/* pourcentage d'une Li-ion 3,7 V à partir de la tension (table interpolée).
+   Le chargeur de la pédale s'arrête vers 4,12-4,13 V mesurés (2 pédales plafonnaient à 92 % avec 100 % à 4,20 V,
+   rapport de l'utilisateur 2026-11-28) : 100 % = 4,12 V, le haut de la table resserré en conséquence. */
 static int batt_pct(u32 mv)
 {
     static const u16 t[10][2] = {
-        { 4200, 100 }, { 4100, 90 }, { 4000, 80 }, { 3900, 65 }, { 3800, 50 },
+        { 4120, 100 }, { 4040, 90 }, { 3960, 80 }, { 3880, 65 }, { 3790, 50 },
         { 3700, 35 }, { 3600, 20 }, { 3500, 10 }, { 3400, 5 }, { 3300, 0 }
     };
     int i;
-    if (mv >= 4200) return 100;
+    if (mv >= 4120) return 100;
     for (i = 1; i < 10; i++) if (mv >= t[i][0]) {
         int a = (int)t[i - 1][0], b = (int)t[i][0];
         int pa = (int)t[i - 1][1], pb = (int)t[i][1];
@@ -303,7 +305,7 @@ static void lcd_frame_start(void)
 #define SPAN 60
 /* empreinte de chaque morceau déjà affiché : un morceau identique à l'image précédente n'est pas renvoyé
    (tourner un potard ne change que quelques morceaux). span_ok = 0 : tout renvoyer (démarrage). */
-static u32 span_sum[240 * 4] __attribute__((section(".gfxbss")));
+static u32 span_sum[240 * 4] MM_GFXBSS;
 static u32 span_ok;
 static void lcd_step(void)
 {
@@ -432,92 +434,6 @@ static s32 bq(u32 i, s32 x)
     s32 y = (s32)(acc >> 28);
     z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y;
     return y;
-}
-/* saturation : table sur [-4, 4], interpolation linéaire */
-static s32 shaper(s32 x)
-{
-    s32 t = x + 4 * ONE, d;
-    u32 i, f;
-    if (t < 0) t = 0;
-    if (t >= 8 * ONE) t = 8 * ONE - 1;
-    i = (u32)t >> 17; f = (u32)t & 0x1FFFF;
-    d = sat_tab[i + 1] - sat_tab[i];
-    return sat_tab[i] + (s32)(((s64)d * f) >> 17);
-}
-static s32 drive(s32 x)
-{
-    s32 u0, u1, y;
-    x = bq(BQ_DRV_PRE_HP, x);
-    x = bq(BQ_DRV_PRE_MID, x);
-    x *= 20;                                                        /* gain (marge : x * 2 * 20 < 2^31 après +7 dB) */
-    u0 = bq(BQ_OS_UP2, bq(BQ_OS_UP1, x * 2));                       /* suréchantillonnage x2 : insertion de zéros + filtre */
-    u1 = bq(BQ_OS_UP2, bq(BQ_OS_UP1, 0));
-    u0 = shaper(u0); u1 = shaper(u1);
-    bq(BQ_OS_DN2, bq(BQ_OS_DN1, u0));
-    y = bq(BQ_OS_DN2, bq(BQ_OS_DN1, u1));                           /* décimation : un échantillon sur deux */
-    y = bq(BQ_DRV_POST_LP, y);
-    y = bq(BQ_DRV_POST_HP, y);
-    return mulq15(y, 13107);                                        /* x 0,4 : niveau proche du son clair */
-}
-static s32 amp(s32 x) { return bq(BQ_AMP_TREB, bq(BQ_AMP_MID, bq(BQ_AMP_BASS, x))); }
-static s32 cab(s32 x)
-{
-    x = bq(BQ_CAB_HP, x); x = bq(BQ_CAB_RES, x); x = bq(BQ_CAB_DIP, x); x = bq(BQ_CAB_PRES, x);
-    return bq(BQ_CAB_LP2, bq(BQ_CAB_LP1, x));
-}
-static s32 chorus(s32 x)                                            /* 7 ms ± 2 ms, 0,8 Hz, interpolation linéaire */
-{
-    u32 ph, tri, dpos, rd, i0, i1, fr;
-    s32 a, b, wet;
-    CH_BUF[S->ch_wr] = x;
-    ph = (S->ch_lfo += 71583u) >> 16;
-    tri = ph < 32768 ? ph * 2 : (65535 - ph) * 2;                   /* 0..65534 */
-    dpos = (240u << 16) + tri * 192u;                               /* 5..9 ms en Q16 */
-    rd = (S->ch_wr << 16) - dpos;
-    i0 = (rd >> 16) & CH_MASK; i1 = (i0 + 1) & CH_MASK; fr = rd & 0xFFFF;     /* entre floor(p) et l'échantillon suivant */
-    a = CH_BUF[i0]; b = CH_BUF[i1];
-    wet = a + (s32)(((s64)(b - a) * fr) >> 16);
-    S->ch_wr = (S->ch_wr + 1) & CH_MASK;
-    return mulq15(x, 23170) + mulq15(wet, 23170);                   /* 0,707 x (sec + modulé) */
-}
-static s32 echo(s32 x)                                              /* 400 ms, rétroaction 38 % filtrée */
-{
-    u32 w = S->dly_wr;
-    s32 d = (s32)DLY_BUF[(w - 19200u) & DLY_MASK] << 8, f;
-    f = bq(BQ_DLY_HP, bq(BQ_DLY_LP, d));
-    DLY_BUF[w] = (s16)sat16((x + mulq15(f, 12452)) >> 8);
-    S->dly_wr = (w + 1) & DLY_MASK;
-    return x + mulq15(f, 14745);
-}
-static const u16 rev_len[NCOMB + NAP] = { 1215, 1293, 1390, 1476, 1548, 1623, 1695, 1760, 605, 480, 371, 245 };
-static u32 rev_off(u32 k) { u32 o = 0, i; for (i = 0; i < k; i++) o += rev_len[i]; return o; }
-static s32 reverb(s32 x)                                            /* Freeverb mono : pièce 0,84, amortissement 0,2 */
-{
-    s32 in = mulq15(bq(BQ_REV_HP, x), 1311), sum = 0, y;           /* Q23, gain 0,04 */
-    u32 k, off = 0;
-    for (k = 0; k < NCOMB; k++) {
-        s32 *b = REV_BUF + off;
-        u32 i = S->rev_idx[k];
-        s32 o = b[i];
-        S->rev_filt[k] = mulq15(o, 26214) + mulq15(S->rev_filt[k], 6554);
-        b[i] = in + mulq15(S->rev_filt[k], 27525);
-        if (++i >= rev_len[k]) i = 0;
-        S->rev_idx[k] = i;
-        sum += o;
-        off += rev_len[k];
-    }
-    y = sum;
-    for (k = NCOMB; k < NCOMB + NAP; k++) {
-        s32 *b = REV_BUF + off;
-        u32 i = S->rev_idx[k];
-        s32 o = b[i];
-        b[i] = y + (o >> 1);
-        y = o - y;
-        if (++i >= rev_len[k]) i = 0;
-        S->rev_idx[k] = i;
-        off += rev_len[k];
-    }
-    return x + mulq15(y, 19661);                                    /* mélange 0,6 */
 }
 /* limiteur doux : linéaire jusqu'à 0,75, puis 0,75 + 0,25 tanh((|x| - 0,75) / 0,25) */
 #define KNEE (ONE * 3 / 4)
@@ -937,7 +853,12 @@ void proto_sysex(const u8 *m, u32 n)
         reply(0x05, d, 35);
         break; }
     case 0x10:                                                  /* STORE_INFO */
-        put32(d, 0x60000u); put32(d + 5, 0xA7000u); put32(d + 10, storage_errors());
+        #ifdef TBBR_RTOS
+        put32(d, 0x9E000u); put32(d + 5, 0xFC000u);                     /* fw7 : zone de stockage (flashmap.h, répartition 2) */
+#else
+        put32(d, 0x60000u); put32(d + 5, 0xA7000u);
+#endif
+        put32(d + 10, storage_errors());
         reply(0x10, d, 15);
         break;
     case 0x11: {                                                /* ERASE adresse(5) : secteur de 4 Ko */
@@ -1175,6 +1096,95 @@ void proto_last_reset(u32 *r)
     r[0] = RB[RB_BOOTS]; r[1] = RB[RB_PEXIT]; r[2] = RB[RB_PUP] / 375u; r[3] = RB[RB_PSTAGE]; r[4] = RB[RB_PMARK]; r[5] = RB[RB_PLOAD];
 }
 
+#ifdef TBBR_RTOS
+/* ---------------- fw7 : la boucle de fw_main découpée pour le système de tâches du SDK (fw7/override/app_main.c) ----------------
+ * tbbr_fw_init  : initialisation (tâche audio, cœur 0, avant sa boucle) ;
+ * tbbr_audio_block : un demi-tampon ALINK (tâche audio, réveillée par l'interruption ALINK) ;
+ * tbbr_ui_step  : écran (tâche interface, cœur 0, priorité basse) ; 0 = rien à faire.
+ * Pas de .data/.bss ni de chien de garde ici (le SDK s'en charge), ni de changement d'horloge, ni de démarrage du cœur 1
+ * (tâche #C1 du SDK). La mesure de charge par tours de boucle à vide n'a plus de sens : S->calib = 0. */
+void tbbr_stage(u32 n);                                             /* fw7 (app_main.c) : étape affichée dans le journal */
+void tbbr_fw_init(void)
+{
+    u32 i;
+    tbbr_stage(1);
+    if (RB[RB_MAGIC] != FW_MAGIC) { for (i = 0; i < 32; i++) RB[i] = 0; RB[RB_MAGIC] = FW_MAGIC; }
+    else { RB[RB_PEXIT] = RB[RB_EXIT] ? RB[RB_EXIT] : 0xFF; RB[RB_PUP] = RB[RB_HALVES]; RB[RB_PSTAGE] = RB[RB_STAGE]; RB[RB_PMARK] = RB[18]; RB[RB_PLOAD] = RB[RB_LOADMAX]; }
+    RB[RB_BOOTS] += 1; RB[RB_EXIT] = 0; RB[RB_STAGE] = 1;
+    RB[RB_HALVES] = 0; RB[RB_OVERRUNS] = 0; RB[RB_PEAKIN] = 0; RB[RB_LOADMAX] = 0;
+    { u32 *s = (u32 *)S; for (i = 0; i < sizeof(struct st) / 4; i++) s[i] = 0; }
+    S->vol = 2048; S->vol_target = 2048; S->ladder = 1023; S->dirty = 1; S->calib = 0;
+    *(volatile u32 *)MM_MB = 0;                                     /* MB->alive : le cœur 1 n'a pas encore démarré (logo dessiné ici) */ S->spin_min = 0xFFFFFFFFu;
+    engine_clear();
+    engine_block_set(0, 0, M_GATE); engine_block_set(0, 1, M_BRIT); engine_block_set(0, 2, M_IR);
+    engine_scene_select(0);
+    pin_in_pullup(PA, 0); pin_in_pullup(PA, 2); pin_in_pullup(PA, 3);
+    pin_in_pullup(PH, 8); pin_in_pullup(PH, 9);
+    pin_in_pullup(PC, 0); pin_in_pullup(PC, 1); pin_in_pullup(PH, 6);
+    S->enc_prev = PORT(PC)[R_IN] & 3u;
+    pin_analog(PC, 10); pin_analog(PA, 10); pin_analog(PC, 9);
+    leds_init();
+    hc595_write(0x7F);
+    RB[RB_STAGE] = 2; tbbr_stage(2);
+#ifndef TBBR_FW7_NOLCD
+    lcd_init();
+    lcd_splash();
+#endif
+    RB[RB_STAGE] = 3; tbbr_stage(3);
+    audio_start();
+    hc595_write(0);
+    RB[RB_STAGE] = 4; tbbr_stage(4);
+    usb_midi_init();
+    RB[RB_STAGE] = 5; tbbr_stage(5);
+#ifndef TBBR_FW7_NOBOOT       /* 1er essai de fw7 : code plus grand que la zone d'application -> presets / captures non lus */
+    { void proto_boot(void); proto_boot(); }
+    { int bt_load(void); int b = bt_load(); S->bt_on = b > 0; S->bt_paired = b == 2; ui_bt_set((int)S->bt_on, (int)S->bt_paired); }
+#endif
+    RB[RB_STAGE] = 6;
+}
+/* demi-tampon prêt ? (indicateur de l'ALINK, comme la boucle de fw6) */
+int tbbr_audio_ready(void) { return (ALNK(0x08) & (1u << 5)) != 0; }
+int tbbr_audio_block(void)
+{
+    u32 pk;
+    {   /* l'ALINK lève une interruption par voie (sortie et entrée) à chaque demi-tampon : un seul traitement par moitié
+           (sinon chaque moitié passait deux fois dans le moteur : 750 blocs/s au lieu de 375, son broyé) */
+        static u32 last_half = 2;
+        u32 h = (ALNK(0x00) & (1u << 13)) ? 0 : 1;
+        if (h == last_half) return 0;
+        last_half = h;
+    }
+    pk = process_half();
+    RB[RB_HALVES] += 1;
+    RB[RB_DRAW] = S->pix | (S->drawing << 31);
+    housekeeping(pk);
+    jiffies++;
+    usb_midi_poll();
+    { void tbbr_ble_poll(void); tbbr_ble_poll(); }                 /* fw7 : messages reçus en Bluetooth (ble_link.c) */
+    { void proto_poll(void); proto_poll(); }
+    if (ui_tuner_on()) { void tuner_step(void); tuner_step(); }
+    if (pending_update && pending_update++ > 40) go_uboot(4);
+    return 1;
+}
+/* fw7 (app_main.c) : charge du traitement audio du cœur 0 ; avg = moyenne en %, worst = pire bloc en % de sa durée.
+   RB_LOADNOW = moyenne, RB_LOADMAX = pire bloc depuis le démarrage (« charge max » de bbc stats / INFO) */
+void tbbr_load_report(u32 avg, u32 worst)
+{
+    S->load = avg;
+    RB[RB_LOADNOW] = avg;
+    if (worst > RB[RB_LOADMAX]) RB[RB_LOADMAX] = worst;
+}
+int tbbr_ui_step(void)
+{
+#ifdef TBBR_FW7_NOLCD
+    return 0;
+#endif
+    encoder_poll();                                                  /* fw7 : la tâche écran scrute aussi l'encodeur à vide */
+    if (S->drawing) { encoder_poll(); lcd_step(); encoder_poll(); S->drew = 1; return 1; }
+    if (S->dirty && RB[RB_HALVES] >= 700) { lcd_frame_start(); S->drew = 1; return 1; }
+    return 0;
+}
+#else
 void fw_main(void)
 {
     u32 i, idle = 0;
@@ -1234,7 +1244,7 @@ void fw_main(void)
     RB[RB_STAGE] = 5;
     /* 360 MHz (SPL) -> 396 MHz (clock.c). APRÈS l'init audio/USB : passé avant audio_start(), l'entrée
        guitare arrivait sur l'autre canal du mot stéréo (temporisations par boucles plus courtes) -> plus de son. */
-    *(volatile u32 *)0x1C72000u = 0;                                 /* MB->alive (core1.c) : le 2e cœur n'est pas encore lancé */
+    *(volatile u32 *)MM_MB = 0;                                 /* MB->alive (core1.c) : le 2e cœur n'est pas encore lancé */
     if (safe_mode) {                                                 /* sans échec : son direct, réglages lus, rien d'autre */
         void proto_boot_safe(void);
         engine_clear();
@@ -1286,3 +1296,4 @@ void fw_main(void)
         }
     }
 }
+#endif /* TBBR_RTOS */

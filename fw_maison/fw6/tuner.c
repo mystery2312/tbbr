@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* tuner.c : accordeur (détection de hauteur par la méthode YIN, de Cheveigné & Kawahara 2002).
  *
  * L'entrée guitare (après le passe-haut d'entrée, avant les effets) est sous-échantillonnée par 2 (24 kHz) dans un
@@ -18,8 +19,8 @@ float log2f(float);
 #define LAGS_PER_BLOCK 64
 #define THRESH 0.15f
 
-static short buf[N] __attribute__((section(".gfxbss")));
-static float d[TMAX + 2] __attribute__((section(".gfxbss")));   /* d(t), puis d'(t) normalisée sur place */
+static short buf[N] MM_GFXBSS;
+static float d[TMAX + 2] MM_GFXBSS;   /* d(t), puis d'(t) normalisée sur place */
 static u32 fill, lag, peak, acc_n;
 static s32 acc;
 static int busy;                         /* 1 : tampon plein, calcul en cours (la capture attend) */

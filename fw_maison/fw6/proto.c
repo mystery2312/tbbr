@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* proto.c : protocole de l'app « The Big Black Rig » (interface/app/js/transport.js) côté pédale.
  * Trame : [A5] [CMD] [LEN lo] [LEN hi] [PAYLOAD] [XOR de CMD..fin du payload]
  * Transport USB MIDI : SysEx F0 7D 42 58 70 <trame codée 7 bits> F7 (MidiTransport de l'app). */
@@ -6,6 +7,7 @@ typedef int s32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "catalog.h"
+#include "flashmap.h"
 #include "engine.h"
 #include "factory_presets.h"
 
@@ -50,7 +52,7 @@ static int in_gate_on(void); static int in_gate_db(void);
 void proto_set_fs_mode(int m, int tell); int proto_fs_mode(void);
 
 /* ---------------- émission ---------------- */
-static u8 fbuf[1600] __attribute__((section(".gfxbss"))), sbuf[1900] __attribute__((section(".gfxbss")));
+static u8 fbuf[1600] MM_GFXBSS, sbuf[1900] MM_GFXBSS;
 static int send_frame(u32 cmd, const u8 *pl, u32 n)
 {
     u32 i, k = 0, x = 0, o = 0;
@@ -66,13 +68,22 @@ static int send_frame(u32 cmd, const u8 *pl, u32 n)
         sbuf[h] = (u8)hi;
     }
     sbuf[o++] = 0xF7;
+#ifdef TBBR_RTOS
+    {   /* fw7 : aussi vers le Bluetooth (ble_link.c) si un téléphone est abonné, en trame A5 brute (pas d'enveloppe SysEx) ;
+           réussi si l'une des deux voies l'a prise */
+        int tbbr_ble_send(const u8 *m, u32 n);
+        int u = usb_midi_send_sysex(sbuf, o), b = tbbr_ble_send(fbuf, k);
+        return u || b;
+    }
+#else
     return usb_midi_send_sysex(sbuf, o);
+#endif
 }
 static void ack(u32 cmd) { u8 c = (u8)cmd; send_frame(C_ACK, &c, 1); }
 static void nak(u32 cmd) { u8 c = (u8)cmd; send_frame(C_NAK, &c, 1); }
 
 /* ---------------- petit générateur JSON ---------------- */
-static char jb[1580] __attribute__((section(".gfxbss")));                   /* région GFX : la RAM principale est pleine */
+static char jb[1580] MM_GFXBSS;                   /* région GFX : la RAM principale est pleine */
 static u32 jn;
 static void js(const char *s) { while (*s && jn < sizeof(jb) - 1) jb[jn++] = *s++; }
 static void jnum(s32 v)
@@ -102,8 +113,8 @@ static void send_info(void)
     jkv_s("hw", "AC791N", 1);
     jkv_s("serial", "BBC0001", 1);
     jkv_s("cpu", "AC791N 2 coeurs 396 MHz", 1);
-    jkv_n("presets", CAT_PRESETS, 1);
-    jkv_n("irSlots", CAT_IR_SLOTS, 1);
+    jkv_n("presets", PRESETS_N, 1);
+    jkv_n("irSlots", IR_SLOTS, 1);
     jkv_n("irLen", 2048, 1);
     jkv_n("namSlots", CAT_NAM_SLOTS, 1);
     jkv_s("nam", "A2 Lite", 1);
@@ -148,7 +159,7 @@ static void send_info(void)
     jkv_n("inGateOn", in_gate_on(), 1);                              /* gate d'entrée global (anti-souffle) */
     jkv_n("inGate", in_gate_db(), 1);
     js("\"saved\":\"");                                              /* presets présents dans la pédale : 1 caractère par preset */
-    for (m = 0; m < CAT_PRESETS; m++) js(preset_saved(m) ? "1" : "0");
+    for (m = 0; m < PRESETS_N; m++) js(preset_saved(m) ? "1" : "0");
     js("\"");
     js("}");
     send_frame(C_INFO, (const u8 *)jb, jn);
@@ -354,7 +365,7 @@ static int json_str(const char *txt, u32 len, const char *key, const char **out,
     return 0;
 }
 
-/* ---------------- stockage en flash (storage.c : zones [0x60000, 0xC2000) et [0xC3000, 0x100000), chiffrées SFC) ----------------
+/* ---------------- stockage en flash (adresses : flashmap.h ; répartition 1 = fw6, 2 = fw7 ; chiffré SFC) ----------------
  * 0x60000  NAM : 16 emplacements x 8 Ko (poids float32 du sous-modèle A2 Lite)
  * 0x80000  IR  : 32 emplacements x 4 Ko (2048 x int16)
  * 0xA0000  table : noms / validité des IR et NAM, dernier preset
@@ -362,21 +373,15 @@ static int json_str(const char *txt, u32 len, const char *key, const char **out,
 int storage_erase(u32 a);
 int storage_write(u32 a, const u8 *src, u32 len);
 const u8 *storage_ptr(u32 flash_addr);
-#define NAM_BASE   0x60000u
-#define NAM_SZ     0x2000u
-#define IR_BASE    0x80000u
-#define IR_SZ      0x1000u
-#define META_ADDR  0xA0000u
 #define TBP_MAGIC  0x31504254u                                         /* "TBP1" */
 #define META_MAGIC 0x314D4254u                                         /* "TBM1" */
 #define META_FS_DEFAULT 0x20000u                                       /* migration : mode preset par défaut */
 struct meta_ir { u16 len; u8 valid, pad; char name[20]; };
 struct meta_nam { u32 size, crc; u8 valid, pad[3]; char name[20]; };
 struct meta { u32 magic, last_preset, ver, pad; struct meta_ir ir[CAT_IR_SLOTS]; struct meta_nam nam[CAT_NAM_SLOTS]; };
-#define META ((struct meta *)0x1C30000u)                               /* copie RAM de la table (4 Ko libres, ancien tampon chorus fw3) */
-#define CUR_JSON ((char *)0x1C31000u)                                  /* JSON du preset en cours (pour PRESET_SAVE) */
+#define META ((struct meta *)MM_META)                               /* copie RAM de la table (4 Ko libres, ancien tampon chorus fw3) */
+#define CUR_JSON ((char *)MM_CUR_JSON)                                  /* JSON du preset en cours (pour PRESET_SAVE) */
 static u32 cur_json_len;
-static u32 preset_addr(int i) { return i < 32 ? 0xA2000u + (u32)i * 0x1000u : 0xC3000u + (u32)(i - 32) * 0x1000u; }
 static u16 crc16x(const u8 *p, u32 n) { u32 c = 0, i; while (n--) { c ^= (u32)*p++ << 8; for (i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return (u16)c; }
 static u32 crc32b(const u8 *p, u32 n) { u32 c = 0xFFFFFFFFu, k; while (n--) { c ^= *p++; for (k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1; } return ~c; }
 static void meta_load(void)
@@ -430,7 +435,7 @@ static void scene_name_fix(char *s)
 /* ---------------- export de l'état RÉEL du preset en cours (la pédale est la référence) ----------------
  * Même format compact que l'app (compactPreset d'app.js), relu par apply_preset_json : tout réglage fait en direct
  * (app, encodeur, footswitchs, scènes) est donc sauvegardé et renvoyé à l'app tel que la pédale le joue. */
-#define EXP_MAX (0x1000u - 16)
+#define EXP_MAX PRESET_MAX
 static u32 ex_n, ex_bad;
 static void ex_c(char c) { if (ex_n < EXP_MAX) CUR_JSON[ex_n++] = c; else ex_bad = 1; }
 static void ex_s(const char *s) { while (*s) ex_c(*s++); }
@@ -503,13 +508,26 @@ static int preset_store(int i)
 {
     u32 a, hdr[4], tag = store_tag;
     store_tag = 0;
-    if (i < 0 || i >= CAT_PRESETS || big_p) return -1;              /* un envoi en cours lit CUR_JSON */
+    if (i < 0 || i >= PRESETS_N || big_p) return -1;              /* un envoi en cours lit CUR_JSON */
     preset_index = i;                                               /* le « i » exporté = l'emplacement */
     cur_json_len = preset_export();
     if (!cur_json_len) return -1;                                    /* trop long pour un secteur */
     a = preset_addr(i);
     hdr[0] = TBP_MAGIC; hdr[1] = cur_json_len; hdr[2] = crc16x((const u8 *)CUR_JSON, cur_json_len); hdr[3] = tag;
+#if PRESET_SZ < 0x1000u
+    {   /* répartition 2 : 2 presets par secteur ; la moitié voisine est copiée en RAM, le secteur effacé, la voisine
+           réécrite (si elle était valide), puis le nouveau preset (en-tête en dernier) */
+        static u8 other[PRESET_SZ];
+        u32 sec = a & ~0xFFFu, oa = (a == sec) ? sec + PRESET_SZ : sec, k, on;
+        const u8 *src = storage_ptr(oa);
+        for (k = 0; k < PRESET_SZ; k++) other[k] = src[k];
+        on = ((const u32 *)other)[1];
+        if (storage_erase(sec)) return -2;
+        if (((const u32 *)other)[0] == TBP_MAGIC && on && on <= PRESET_MAX && storage_write(oa, other, 16u + on)) return -2;
+    }
+#else
     if (storage_erase(a)) return -2;
+#endif
     if (storage_write(a + 16, (const u8 *)CUR_JSON, cur_json_len)) return -3;
     if (storage_write(a, (const u8 *)hdr, 16)) return -4;              /* en-tête en dernier : un preset coupé reste invalide */
     saved_mods = engine_mods();
@@ -529,9 +547,9 @@ static int preset_load(int i)
 {
     const u32 *h;
     u32 k;
-    if (i < 0 || i >= CAT_PRESETS) return -1;
+    if (i < 0 || i >= PRESETS_N) return -1;
     h = (const u32 *)storage_ptr(preset_addr(i));
-    if (h[0] != TBP_MAGIC || h[1] == 0 || h[1] > 0x1000u - 16) return -2;
+    if (h[0] != TBP_MAGIC || h[1] == 0 || h[1] > PRESET_MAX) return -2;
     if (crc16x((const u8 *)(h + 4), h[1]) != h[2]) return -3;
     if (preset_dsp((const char *)(h + 4), h[1]) > DSP_LOAD_MAX) return -4;   /* sauvé avec d'anciens coûts : ignoré au démarrage, sans message */
     (void)k;
@@ -572,7 +590,7 @@ int proto_slot_name(int i, char *o)
     const char *s; int n;
     const u32 *h;
     o[0] = 0;
-    if (i < 0 || i >= CAT_PRESETS || !preset_saved(i)) return 0;
+    if (i < 0 || i >= PRESETS_N || !preset_saved(i)) return 0;
     h = (const u32 *)storage_ptr(preset_addr(i));
     if (json_str((const char *)(h + 4), h[1], "name", &s, &n)) copy_name(o, s, n, 24); else copy_name(o, "Preset", 6, 24);
     return 1;
@@ -590,8 +608,8 @@ static int factory_reload(void)
         const char *s; int sn, slot = -1;
         if (!json_str(factory_preset_json[k], factory_preset_len[k], "name", &s, &sn)) continue;
         copy_name(fn, s, sn, 24);
-        for (i = 0; i < CAT_PRESETS && slot < 0; i++) if (proto_slot_name(i, nm) && name_eq(nm, fn)) slot = i;
-        for (i = 0; i < CAT_PRESETS && slot < 0; i++) if (!preset_saved(i)) slot = i;
+        for (i = 0; i < PRESETS_N && slot < 0; i++) if (proto_slot_name(i, nm) && name_eq(nm, fn)) slot = i;
+        for (i = 0; i < PRESETS_N && slot < 0; i++) if (!preset_saved(i)) slot = i;
         if (slot >= 0 && factory_store(k, slot) == 0) n++;
     }
     if (preset_load(preset_index) != 0) preset_init(0);
@@ -604,7 +622,7 @@ static int factory_reload(void)
 static int factory_wipe(void)
 {
     int i, k, err = 0;
-    for (i = 0; i < CAT_PRESETS; i++) { if (storage_erase(preset_addr(i))) err = 1; wdt_clear(); }
+    for (i = 0; i < PRESETS_N; i++) { if (storage_erase(preset_addr(i))) err = 1; wdt_clear(); }
     for (i = 0; i < CAT_IR_SLOTS; i++) {
         META->ir[i].valid = 0; META->ir[i].len = 0; META->ir[i].name[0] = 0;
     }
@@ -638,7 +656,7 @@ void proto_boot(void)
        sans jamais écraser un preset déjà sauvé par l'utilisateur (une seule fois, bit 16 de pad). */
     if (!(META->pad & 0x10000u)) {
         int n = 0, i, ok = 1;
-        for (i = 0; i < CAT_PRESETS && n < FACTORY_PRESET_COUNT; i++) {
+        for (i = 0; i < PRESETS_N && n < FACTORY_PRESET_COUNT; i++) {
             if (preset_saved(i)) continue;
             if (factory_store(n, i) != 0) { ok = 0; break; }
             n++;
@@ -649,21 +667,21 @@ void proto_boot(void)
     /* banque d'usine plus récente : met à jour les presets d'usine que l'utilisateur n'a pas modifiés (bits 18..21 de pad) */
     if (((META->pad >> 18) & 15u) < FACTORY_BANK) {
         int i;
-        for (i = 0; i < CAT_PRESETS; i++) {
+        for (i = 0; i < PRESETS_N; i++) {
             u32 t = preset_tag(i), k = t & 0xFFu;
             if ((t & 0xFFFF0000u) == 0x46420000u && ((t >> 8) & 0xFFu) < FACTORY_BANK && k < FACTORY_PRESET_COUNT) factory_store((int)k, i);
         }
         META->pad = (META->pad & ~(15u << 18)) | (FACTORY_BANK << 18);
         meta_save();
     }
-    { int s; for (s = 0; s < CAT_IR_SLOTS; s++) { ir_crc_update(s); wdt_clear(); } }
-    if (META->last_preset < CAT_PRESETS && preset_load((int)META->last_preset) == 0) preset_index = (int)META->last_preset;   /* numéro = emplacement, pas le « i » du JSON */
+    { int s; for (s = 0; s < IR_SLOTS; s++) { ir_crc_update(s); wdt_clear(); } }
+    if (META->last_preset < PRESETS_N && preset_load((int)META->last_preset) == 0) preset_index = (int)META->last_preset;   /* numéro = emplacement, pas le « i » du JSON */
     else { preset_index = 0; if (preset_load(0) != 0) preset_init(0); }
 }
 /* transferts IR / NAM : écriture au fil des morceaux, validation à la fin */
 static int ir_slot = -1, nam_slot = -1;
 /* CRC32 du contenu de chaque emplacement IR (secteur entier) : calculé au démarrage et à la fin d'un envoi, jamais pendant le jeu */
-static u32 ir_crc[CAT_IR_SLOTS] __attribute__((section(".gfxbss")));
+static u32 ir_crc[CAT_IR_SLOTS] MM_GFXBSS;
 static void ir_crc_update(int s) { ir_crc[s] = META->ir[s].valid ? crc32b(storage_ptr(IR_BASE + (u32)s * IR_SZ), IR_SZ) : 0; }
 static u32 nam_size, nam_crc;
 static char xfer_name[20];
@@ -677,11 +695,23 @@ static int nam_begin(const char *js, u32 n);
 #define C_PRESET_LIST 0x16
 #define BIG_CHUNK 960
 u32 usb_midi_tx_free(void);
+#ifdef TBBR_RTOS
+/* fw7 : place libre = la plus petite des voies actives (USB branché, Bluetooth abonné) */
+u32 tbbr_ble_tx_free(void);
+static u32 tx_free_all(void)
+{
+    u32 u = usb_midi_tx_free(), b = tbbr_ble_tx_free();
+    if (b == 0xFFFFFFFFu) return u;
+    if (!u) return b;
+    return u < b ? u : b;
+}
+#define usb_midi_tx_free() tx_free_all()
+#endif
 const char *proto_ir_name(int s);
 const char *proto_nam_name(int s);
 static u32 big_n, big_part, big_parts;
 static u8 big_type, big_idx;
-static u8 big_t[BIG_CHUNK + 4] __attribute__((section(".gfxbss")));
+static u8 big_t[BIG_CHUNK + 4] MM_GFXBSS;
 static int preset_goto_t(int i, int tell);
 void proto_poll(void)
 {
@@ -711,7 +741,7 @@ static u32 list_export(void)
     int i;
     ex_n = 0; ex_bad = 0;
     ex_s("{\"cur\":"); ex_i(preset_index); ex_s(",\"presets\":[");
-    for (i = 0; i < CAT_PRESETS; i++) {
+    for (i = 0; i < PRESETS_N; i++) {
         const char *s; int n;
         if (i) ex_c(',');
         ex_c('"');
@@ -723,14 +753,14 @@ static u32 list_export(void)
         ex_c('"');
     }
     ex_s("],\"ir\":[");
-    for (i = 0; i < CAT_IR_SLOTS; i++) { if (i) ex_c(','); ex_q(proto_ir_name(i) ? proto_ir_name(i) : ""); }
+    for (i = 0; i < IR_SLOTS; i++) { if (i) ex_c(','); ex_q(proto_ir_name(i) ? proto_ir_name(i) : ""); }
     ex_s("],\"nam\":[");
     for (i = 0; i < CAT_NAM_SLOTS; i++) { if (i) ex_c(','); ex_q(proto_nam_name(i) ? proto_nam_name(i) : ""); }
     /* empreintes (CRC32) : l'app reconnaît une capture / IR déjà présente et ne la renvoie pas (import de preset) */
     ex_s("],\"namCrc\":[");
     for (i = 0; i < CAT_NAM_SLOTS; i++) { if (i) ex_c(','); ex_u(META->nam[i].valid ? META->nam[i].crc : 0); }
     ex_s("],\"irCrc\":[");
-    for (i = 0; i < CAT_IR_SLOTS; i++) { if (i) ex_c(','); ex_u(META->ir[i].valid ? ir_crc[i] : 0); }
+    for (i = 0; i < IR_SLOTS; i++) { if (i) ex_c(','); ex_u(META->ir[i].valid ? ir_crc[i] : 0); }
     ex_s("]}");
     return ex_bad ? 0 : ex_n;
 }
@@ -742,7 +772,7 @@ static void dispatch(u32 cmd, const u8 *pl, u32 n)
     switch (cmd) {
     case C_HELLO: host_ok = 1; send_info(); break;
     case C_PRESET_SET:
-        if (n >= 0x1000u - 16) { nak(cmd); break; }                    /* trop long pour un secteur de preset */
+        if (n >= PRESET_MAX) { nak(cmd); break; }                    /* trop long pour un secteur de preset */
         if (preset_dsp((const char *)pl, n) > DSP_LOAD_MAX) { nak(cmd); ui_msg_dsp(); break; }   /* DSP insuffisant : l'ancien preset reste */
         if (apply_preset_json((const char *)pl, n) == 0) ack(cmd); else nak(cmd);   /* lu sur place (rbuf) */
         break;
@@ -757,7 +787,7 @@ static void dispatch(u32 cmd, const u8 *pl, u32 n)
         u32 len;
         if (n < 1 || big_p) { nak(cmd); break; }                     /* (un envoi en cours utilise CUR_JSON) */
         if (pl[0] == 0x7F) { len = preset_export(); if (!len || big_start(C_PRESET_GET, 0x7F, (const u8 *)CUR_JSON, len)) nak(cmd); }
-        else if (pl[0] < CAT_PRESETS) {
+        else if (pl[0] < PRESETS_N) {
             const u32 *h = (const u32 *)storage_ptr(preset_addr(pl[0]));
             if (big_start(C_PRESET_GET, pl[0], preset_saved(pl[0]) ? (const u8 *)(h + 4) : 0, preset_saved(pl[0]) ? h[1] : 0)) nak(cmd);
         } else nak(cmd);
@@ -858,7 +888,7 @@ static void dispatch(u32 cmd, const u8 *pl, u32 n)
 static int ir_begin(const char *js, u32 n)
 {
     const char *s; int sn, slot = json_int(js, n, "slot", -1), len = json_int(js, n, "len", 0);
-    if (slot < 0 || slot >= CAT_IR_SLOTS || len <= 0 || len > 2048 || json_int(js, n, "rate", 48000) != 48000) return -1;
+    if (slot < 0 || slot >= IR_SLOTS || len <= 0 || len > 2048 || json_int(js, n, "rate", 48000) != 48000) return -1;
     xfer_name[0] = 0;
     if (json_str(js, n, "name", &s, &sn)) copy_name(xfer_name, s, sn, 20);
     META->ir[slot].valid = 0;
@@ -888,7 +918,7 @@ static int nam_begin(const char *js, u32 n)
     nam_slot = slot; nam_size = (u32)size;
     return 0;
 }
-static u8 rbuf[4096] __attribute__((section(".gfxbss")));
+static u8 rbuf[4096] MM_GFXBSS;
 /* SysEx F0 7D 42 58 70 ... F7 (m pointe sur F0, n octets) */
 void proto_frames_sysex(const u8 *m, u32 n)
 {
@@ -905,6 +935,21 @@ void proto_frames_sysex(const u8 *m, u32 n)
     host_ok = 1; host_seen = jiffies;
     dispatch(rbuf[1], rbuf + 4, len);
 }
+#ifdef TBBR_RTOS
+/* fw7 : trame A5 brute reçue en Bluetooth (ble_link.c) : [A5][cmd][len lo][len hi][payload][xor] */
+void proto_frames_raw(const u8 *f, u32 n)
+{
+    u32 len, x = 0, k;
+    if (n < 5 || n > sizeof(rbuf) || f[0] != 0xA5) return;
+    len = f[2] | (u32)f[3] << 8;
+    if (len + 5 != n) return;
+    for (k = 1; k < len + 4; k++) x ^= f[k];
+    if ((x & 0xFF) != f[len + 4]) return;
+    for (k = 0; k < n; k++) rbuf[k] = f[k];
+    host_ok = 1; host_seen = jiffies;
+    dispatch(rbuf[1], rbuf + 4, len);
+}
+#endif
 /* vu-mètres (~11 fois / s, si l'app est connectée) : niveau 0..255 sur une échelle de -60 à 0 dBFS */
 static u8 lvl255(u32 pk16)
 {
@@ -943,16 +988,14 @@ int proto_preset_index(void) { return preset_index; }
 u32 proto_tempo(void) { return tempo_bpm; }
 /* échantillons int16 d'une IR enregistrée (2048 points, lecture directe en flash) ; 0 si l'emplacement est vide */
 /* cabs d'usine : zone [0xF3000, 0xFF000) écrite par l'installateur (gen_cabs.py) ; répertoire « TBC1 » au secteur 0xFE000 */
-#define CAB_BASE 0xF3000u
-#define CAB_DIR  0xFE000u
 struct cab_dir { u32 magic, count; struct { char name[24]; u16 len, r0; u32 r1; } e[11]; };
 static const struct cab_dir *cab_dir(void) { const struct cab_dir *d = (const struct cab_dir *)storage_ptr(CAB_DIR); return d->magic == 0x31434254u && d->count <= 11 ? d : 0; }
 const short *proto_cab_data(int k) { const struct cab_dir *d = cab_dir(); return d && k >= 0 && k < (int)d->count && d->e[k].len ? (const short *)storage_ptr(CAB_BASE + (u32)k * 0x1000u) : 0; }
 int proto_cab_count(void) { const struct cab_dir *d = cab_dir(); return d ? (int)d->count : 0; }
-const short *proto_ir_data(int s) { return (s >= 0 && s < CAT_IR_SLOTS && META->ir[s].valid) ? (const short *)storage_ptr(IR_BASE + (u32)s * IR_SZ) : 0; }
+const short *proto_ir_data(int s) { return (s >= 0 && s < IR_SLOTS && META->ir[s].valid) ? (const short *)storage_ptr(IR_BASE + (u32)s * IR_SZ) : 0; }
 const float *proto_nam_weights(int s, int *n) { if (s < 0 || s >= CAT_NAM_SLOTS || !META->nam[s].valid) return 0; *n = (int)(META->nam[s].size / 4); return (const float *)storage_ptr(NAM_BASE + (u32)s * NAM_SZ); }
 const u8 *proto_nam_blob(int s, int *n) { if (s < 0 || s >= CAT_NAM_SLOTS || !META->nam[s].valid) return 0; *n = (int)META->nam[s].size; return (const u8 *)storage_ptr(NAM_BASE + (u32)s * NAM_SZ); }
-const char *proto_ir_name(int s) { return (s >= 0 && s < CAT_IR_SLOTS && META->ir[s].valid) ? META->ir[s].name : 0; }
+const char *proto_ir_name(int s) { return (s >= 0 && s < IR_SLOTS && META->ir[s].valid) ? META->ir[s].name : 0; }
 const char *proto_nam_name(int s) { return (s >= 0 && s < CAT_NAM_SLOTS && META->nam[s].valid) ? META->nam[s].name : 0; }
 /* ---------------- notifications vers l'app (changements faits sur la pédale) ----------------
  * mêmes codes que les commandes de l'app : PRESET_SELECT [index, besoin] (besoin = 1 : preset absent de la flash, l'app
@@ -975,7 +1018,7 @@ void proto_notify_bt(int state)                                      /* prévien
    trop lourd) ; l'app est prévenue et relit l'état (PRESET_GET). tell = prévenir l'app. 0 = OK */
 static int preset_goto_t(int i, int tell)
 {
-    if (i < 0 || i >= CAT_PRESETS) return -1;
+    if (i < 0 || i >= PRESETS_N) return -1;
     if (preset_load(i) != 0 && preset_init(i) != 0) return -1;
     preset_index = i;
     META->last_preset = (u32)i;                                     /* mémorisé (RAM) ; écrit en flash au prochain meta_save */
@@ -984,13 +1027,13 @@ static int preset_goto_t(int i, int tell)
 }
 static int preset_goto(int i) { return preset_goto_t(i, 1); }
 /* preset suivant / précédent (footswitchs) : les 80 presets se suivent, comme le firmware d'origine */
-int proto_preset_step(int d) { return preset_goto((preset_index + d + CAT_PRESETS) % CAT_PRESETS); }
+int proto_preset_step(int d) { return preset_goto((preset_index + d + PRESETS_N) % PRESETS_N); }
 /* Program Change reçu en USB MIDI (pédalier externe, ex. M-VAVE Chocolate : banques de 4, programme = banque x 4 + bouton) :
    programme p -> preset p + 1 (emplacement p), tous canaux. Le preset déjà actif n'est pas rechargé (réglages en cours gardés). */
 void proto_midi_program(int ch, int prog)
 {
     (void)ch;
-    if (prog < 0 || prog >= CAT_PRESETS || prog == preset_index) return;
+    if (prog < 0 || prog >= PRESETS_N || prog == preset_index) return;
     preset_goto(prog);
 }
 
@@ -1045,7 +1088,7 @@ int proto_fs(int i, int hold, u32 ms)
     case FA_PDOWN: proto_preset_step(-1); break;
     case FA_BUP: proto_preset_step(10); break;                       /* anciennes actions « banque » : par 10 */
     case FA_BDOWN: proto_preset_step(-10); break;
-    case FA_PRESET: preset_goto(f.a % CAT_PRESETS); break;           /* « preset:n » = numéro absolu (0 = preset 1) */
+    case FA_PRESET: preset_goto(f.a % PRESETS_N); break;           /* « preset:n » = numéro absolu (0 = preset 1) */
     case FA_SCENE: engine_scene_select(f.a % CAT_SCENES); notify_scene(); break;
     case FA_SUP: engine_scene_select((engine_scene() + 1) % CAT_SCENES); notify_scene(); break;
     case FA_SDOWN: engine_scene_select((engine_scene() + CAT_SCENES - 1) % CAT_SCENES); notify_scene(); break;
@@ -1094,4 +1137,4 @@ static void fs_export(void)
 static void fs_cfg_clear(void) { u8 *z = (u8 *)fs_cfg; u32 q; for (q = 0; q < sizeof(fs_cfg); q++) z[q] = 0; }
 static const char *fs_mode_name(int m) { return FS_MODE_NAME[m < 0 || m > 2 ? 0 : m]; }
 void proto_set_fs_mode_raw(int m) { if (m >= 0 && m <= 2) fs_mode = (u8)m; }
-static int preset_saved(int i) { const u32 *h = (const u32 *)storage_ptr(preset_addr(i)); return h[0] == TBP_MAGIC && h[1] && h[1] <= 0x1000u - 16; }
+static int preset_saved(int i) { const u32 *h = (const u32 *)storage_ptr(preset_addr(i)); return h[0] == TBP_MAGIC && h[1] && h[1] <= PRESET_MAX; }

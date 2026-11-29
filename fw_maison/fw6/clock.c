@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* clock.c : fréquence du processeur (PLL2).
  *
  * Mesuré sur la pédale : PLL2_CON1 (0x119AC) = 0x0750310C au démarrage (SPL d'usine) ; les 12 bits bas N = 268 donnent
@@ -13,7 +14,7 @@ typedef unsigned int u32;
 #define PLL2_CON1 (*(volatile u32 *)0x119ACu)
 #define CACHE_CON (*(volatile u32 *)0x1EEE008u)
 #define SFC_CON   (*(volatile u32 *)0x40200u)
-#define RAMCODE __attribute__((section(".sram"), noinline))
+#define RAMCODE MM_SRAM __attribute__((noinline))
 #define csync() __asm__ volatile ("csync" ::: "memory")
 void core1_park(void), core1_unpark(void);
 

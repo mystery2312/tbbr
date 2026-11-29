@@ -428,7 +428,17 @@ def runram(path, addr):
         dev.close()
 
 STORE_LO = 0x60000     # zone de stockage du firmware maison (presets, IR, captures) : [0x60000, 0xA7000)
-def flash_app(img_path, ref_path, keep_storage=True, full=False):
+def read_flash(addr, n):
+    """Lit n octets de flash (mode UBOOT, loader) ; lecture seule."""
+    dev, v, pr = open_session()
+    try:
+        ldr = start_loader(dev, pr)
+        return b"".join(ldr.flash_read(addr + o, BLOCK) for o in range(0, n, BLOCK))[:n]
+    finally:
+        dev.close()
+
+
+def flash_app(img_path, ref_path, keep_storage=True, full=False, app_hi=None):
     """Écrit la zone application [0x4000, 0xA7000) de img sur la pédale, secteur par secteur (seulement ceux qui diffèrent),
     avec relecture/vérification. Avec full=True, restaure [0x4000, 0x100000) (VM/BTIF/USR compris) sans jamais toucher le SPL.
     Refuse si : image invalide (contrôles du SPL), SPL de l'image != SPL de la référence ou de la pédale, autre pédale."""
@@ -455,7 +465,7 @@ def flash_app(img_path, ref_path, keep_storage=True, full=False):
         def rd(a, n): return b"".join(ldr.flash_read(a + o, BLOCK) for o in range(0, n, BLOCK))
         if rd(0, FLASH_W_LO) != img[:FLASH_W_LO]: raise SystemExit("REFUS : le SPL de la pédale diffère de l'image (autre pédale ?)")
         t0 = time.time()
-        hi = FLASH_SIZE if full else (STORE_LO if keep_storage else FLASH_W_HI)
+        hi = FLASH_SIZE if full else (app_hi or (STORE_LO if keep_storage else FLASH_W_HI))   # app_hi : fin de la zone app (fw7 : 0x9E000)
         cur = rd(FLASH_W_LO, hi - FLASH_W_LO)
         todo = [s for s in range(FLASH_W_LO, hi, 0x1000)
                 if cur[s - FLASH_W_LO:s - FLASH_W_LO + 0x1000] != img[s:s + 0x1000]]
@@ -469,7 +479,8 @@ def flash_app(img_path, ref_path, keep_storage=True, full=False):
         BOOT_HI = 0x7000
         boot, rest = [s for s in todo if s < BOOT_HI], [s for s in todo if s >= BOOT_HI]
         todo = boot + rest if b"TBBR fw" in plain else rest + boot
-        if keep_storage and not full: print(f"zone de stockage [{STORE_LO:#x}, {FLASH_W_HI:#x}) conservée (--tout pour l'écrire aussi)" + (" ; cabs d'usine mis à jour" if cabs else ""))
+        if app_hi and not full: print(f"zone application [{FLASH_W_LO:#x}, {app_hi:#x}) seulement (stockage conservé)")
+        elif keep_storage and not full: print(f"zone de stockage [{STORE_LO:#x}, {FLASH_W_HI:#x}) conservée (--tout pour l'écrire aussi)" + (" ; cabs d'usine mis à jour" if cabs else ""))
         if full: print(f"restauration complète [{FLASH_W_LO:#x}, {hi:#x}) ; SPL [0, {FLASH_W_LO:#x}) intact")
         print(f"zone lue en {time.time() - t0:.0f} s ; secteurs à écrire : {[hex(s) for s in todo]}")
         for s in todo:

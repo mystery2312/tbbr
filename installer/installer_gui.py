@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bb_tool
 import mkfw
+import migrate_l2
 
 APP_TITLE = "BlackBox — Installateur TBBR"
 APP_VERSION = "1.1"
@@ -307,16 +308,52 @@ def read_package(blob):
             cabs = z.read("cabs.bin") if "cabs.bin" in z.namelist() else None
     except Exception:
         raise ValueError("fichier .tbbr illisible")
-    if man.get("format") != 1 or hashlib.sha256(app).hexdigest() != man.get("sha256") or len(app) != man.get("size"):
+    if man.get("format") not in (1, 2) or hashlib.sha256(app).hexdigest() != man.get("sha256") or len(app) != man.get("size"):
         raise ValueError("paquet corrompu (SHA-256 ou taille)")
     if cabs is not None and hashlib.sha256(cabs).hexdigest() != man.get("cabs_sha256"):
         raise ValueError("cabs d'usine corrompus (SHA-256)")
     m = _re.search(rb"TBBR fw\d+ \d+\.\d+", app)
     if not m or m.group().decode() != man.get("fw"):
         raise ValueError("ce n'est pas un firmware TBBR")
-    if len(app) > 0x5BEE0:
+    if len(app) > (0x99C00 if fw_layout(app) == 2 else 0x5BEE0):
         raise ValueError("firmware trop gros pour la zone application")
     return man["fw"], app, cabs
+
+
+def fw_layout(app):
+    """Répartition de flash qu'attend un firmware : 2 pour fw7 (Bluetooth, 48 presets, 24 IR), 1 pour fw6."""
+    import re as _re
+    return 2 if _re.search(rb"TBBR fw7 \d", app) else 1
+
+
+def install_fw7(app, cabs=None, log=print):
+    """fw7 : pédale en mode UBOOT. Sauvegarde complète de la pédale juste avant (dossier « avant fw7 »), puis
+    - pédale en fw6 (répartition 1) : migration (presets, IR, NAM, réglages) et écriture de toute la flash (hors SPL) ;
+    - pédale déjà en fw7 : seul le programme est réécrit.
+    Renvoie le rapport (liste de lignes)."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    pre = Path(os.environ.get("APPDATA", tempfile.gettempdir())) / "TBBR" / ("avant_fw7_" + stamp)
+    log("Sauvegarde de la pédale avant installation : " + str(pre))
+    bb_tool.backup(str(pre))
+    cur_path = pre / BACKUP_FILE
+    cur = cur_path.read_bytes()
+    lay = migrate_l2.layout_of(cur)
+    tmp = Path(tempfile.gettempdir()) / "tbbr_fw7_flash_1MiB.bin"
+    if lay == 2:
+        log("Pédale déjà en fw7 : mise à jour du programme seulement.")
+        tmp.write_bytes(migrate_l2.update_app_l2(cur, app))
+        enter_uboot()
+        bb_tool.flash_app(str(tmp), str(cur_path), keep_storage=True, app_hi=migrate_l2.L2["app_end"])
+        return ["programme mis à jour"]
+    if lay != 1:
+        raise RuntimeError("Répartition de la flash inconnue : installation arrêtée (rien n'a été écrit).")
+    log("Migration vers fw7 : presets, IR, captures NAM et réglages déplacés vers la nouvelle répartition.")
+    img, rep = migrate_l2.migrate(cur, app, cabs=cabs or (CABS_BIN.read_bytes() if CABS_BIN.exists() else None))
+    for r in rep: log("  " + r)
+    tmp.write_bytes(img)
+    enter_uboot()
+    bb_tool.flash_app(str(tmp), str(cur_path), keep_storage=False, full=True)
+    return rep
 
 
 CABS_BIN = resource("cabs.bin")                                       # cabs d'usine (IR) inclus dans l'installateur
@@ -1303,9 +1340,19 @@ class WebApp:
 
         def task():
             self.phase("uboot"); enter_uboot()
-            self.phase("build"); img, _ = build_image(bk, pkg["app"] if pkg else None, pkg.get("cabs") if pkg else None)
-            enter_uboot()
-            self.phase("write", 0); bb_tool.flash_app(str(img), str(bk / BACKUP_FILE), keep_storage=True)
+            app = pkg["app"] if pkg else APP_BIN.read_bytes()
+            if fw_layout(app) == 2:                                      # fw7 : migration ou mise à jour du programme
+                self.phase("write", 0); install_fw7(app, pkg.get("cabs") if pkg else None)
+            else:
+                head = bb_tool.read_flash(APP_BASE, 0x400) + bytes(FLASH_SIZE - APP_BASE - 0x400)
+                if migrate_l2.layout_of(bytes(APP_BASE) + head) == 2:
+                    raise RuntimeError(self.tr("La pédale est en fw7 (nouvelle répartition de la flash) : ce firmware fw6 ne peut pas "
+                                               "s'installer par-dessus. Utilise « Restaurer » (sauvegarde d'origine), puis installe-le.",
+                                               "The pedal runs fw7 (new flash layout): this fw6 firmware cannot be installed over it. "
+                                               "Use \"Restore\" (original backup), then install it."))
+                self.phase("build"); img, _ = build_image(bk, pkg["app"] if pkg else None, pkg.get("cabs") if pkg else None)
+                enter_uboot()
+                self.phase("write", 0); bb_tool.flash_app(str(img), str(bk / BACKUP_FILE), keep_storage=True)
             self.phase("reboot"); bb_tool.reboot()
             self.phase("check")
             if not wait_custom(30):                                   # écriture vérifiée : pas un échec, il faut un arrêt-marche

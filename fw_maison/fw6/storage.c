@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* storage.c : écriture/lecture de la flash par le firmware lui-même (presets, IR, captures), sans passer par UBOOT.
  * Pilote bas niveau = vm_sfc du SDK JieLi (Apache-2.0) : routines en RAM (.spi_code) pendant que la flash est en mode SPI.
  *
@@ -8,8 +9,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define STORE_LO   0x60000u
-#define STORE_HI   0xA7000u
+#include "flashmap.h"
 #define APP_FLASH  0x4000u
 #define APP_CPU    0x2000000u
 #define CHIP_KEY   0x980Fu
@@ -18,10 +18,15 @@ int norflash_init(void *node, void *arg);
 int norflash_ioctl(void *dev, u32 cmd, u32 arg);
 int norflash_erase(u32 cmd, u32 addr);
 int norflash_write(void *dev, void *buf, u32 len, u32 offset);
+#ifdef TBBR_RTOS
+/* fw7 : norflash_erase est en RAM, trop loin du code en flash pour un appel direct : appel par pointeur */
+static int (*volatile const tb_norflash_erase)(u32 cmd, u32 addr) = norflash_erase;
+#define norflash_erase(c, a) tb_norflash_erase((c), (a))
+#endif
 
 static u32 st_ready, st_err;
 
-#define MARK (*(volatile u32 *)0x1C70044u)              /* RB[17] : étape de l'initialisation (diagnostic) */
+#define MARK (*(volatile u32 *)(MM_RB + 0x44u))              /* RB[17] : étape de l'initialisation (diagnostic) */
 u32 storage_init(void)
 {
     /* struct de l'ioctl 205 : 16 o (vm info), 8 o {base flash, base cpu} pour flash_addr2cpu_addr, 4 o */
@@ -31,7 +36,9 @@ u32 storage_init(void)
     info[4] = APP_FLASH; info[5] = APP_CPU;
     info[6] = 0;
     MARK = 0x5701;
-    norflash_init(0, 0);
+#ifndef TBBR_RTOS
+    norflash_init(0, 0);                                            /* fw7 : pilote déjà ouvert par le SDK */
+#endif
     MARK = 0x5702;
     /* PAS d'ioctl 205 : il reprogramme la fenêtre de déchiffrement du SFC et fait planter l'exécution en flash.
        La correspondance flash -> cpu est codée en dur dans flash_addr2cpu_addr (patch_markers.py). */
@@ -41,11 +48,16 @@ u32 storage_init(void)
     return 0;
 }
 
-/* zones autorisées : [0x60000, 0xC2000) et [0xC3000, 0x100000) (le secteur BTIF 0xC2000 est laissé au Bluetooth) */
+/* zones autorisées (flashmap.h) : répartition 1 = [0x60000, 0xC2000) et [0xC3000, 0x100000) (secteur BTIF 0xC2000 laissé au
+   Bluetooth) ; répartition 2 = [STORE_LO, STORE_HI) (la VM du SDK et le BTIF, au-delà, ne sont jamais touchés) */
 static u32 in_store(u32 a, u32 n)
 {
     if (n > 0x100000u || a + n < a) return 0;
-    return (a >= STORE_LO && a + n <= 0xC2000u) || (a >= 0xC3000u && a + n <= 0x100000u);
+#ifdef STORE_HOLE
+    return (a >= STORE_LO && a + n <= STORE_HOLE) || (a >= STORE_HOLE + 0x1000u && a + n <= STORE_HI);
+#else
+    return a >= STORE_LO && a + n <= STORE_HI;
+#endif
 }
 const u8 *storage_ptr(u32 flash_addr) { return (const u8 *)(APP_CPU + flash_addr - APP_FLASH); }
 
@@ -67,7 +79,7 @@ static void sfc_crypt(u8 *buf, u32 len, u32 a)
 /* sortie audio à zéro pendant les accès flash (le DMA continue de lire le tampon ; sinon il rejoue le dernier bloc en boucle) */
 void core1_park(void), core1_unpark(void);                          /* le 2e cœur s'exécute en flash : garé en RAM pendant les accès */
 void main_audio_grace(void);                                        /* main.c : les retards audio dus à l'accès flash ne comptent pas comme surcharge */
-static void mute_out(void) { volatile u32 *tx = (volatile u32 *)0x1C50000u; u32 i; for (i = 0; i < 256; i++) tx[i] = 0; }
+static void mute_out(void) { volatile u32 *tx = (volatile u32 *)MM_PT_TX; u32 i; for (i = 0; i < 256; i++) tx[i] = 0; }
 int storage_erase(u32 a)
 {
     int r;

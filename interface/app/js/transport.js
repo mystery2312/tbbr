@@ -181,7 +181,7 @@ class BleTransport extends Transport {
       this._rx(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
     });
     await this.txChar.startNotifications();
-    this.label = this.device.name || 'Bluetooth';
+    this.label = (this.device.name || 'Bluetooth') + (this.device.mtu ? ' (' + this.device.mtu + ')' : '');
     this.connected = true;
     this.emit('open');
   }

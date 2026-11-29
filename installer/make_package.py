@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 APP_MAX = 0x5BEE0          # link.ld : la zone application s'arrête avant le stockage (0x60000)
+APP_MAX_FW7 = 0x99C00      # fw7 (répartition 2) : programme + cfg_tool.bin avant 0x9E000
 
 
 def main():
@@ -19,10 +20,11 @@ def main():
     m = re.search(rb"TBBR fw\d+ \d+\.\d+", app)
     if not m:
         raise SystemExit("version TBBR introuvable dans app.bin")
-    if len(app) > APP_MAX:
-        raise SystemExit("app.bin trop gros")
     fw = m.group().decode()
-    man = {"format": 1, "fw": fw, "sha256": hashlib.sha256(app).hexdigest(), "size": len(app),
+    fw7 = fw.startswith("TBBR fw7")
+    if len(app) > (APP_MAX_FW7 if fw7 else APP_MAX):
+        raise SystemExit("app.bin trop gros")
+    man = {"format": 2 if fw7 else 1, "layout": 2 if fw7 else 1, "fw": fw, "sha256": hashlib.sha256(app).hexdigest(), "size": len(app),
            "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
     cabs = Path(sys.argv[3]).read_bytes() if len(sys.argv) > 3 else None
     if cabs is not None:

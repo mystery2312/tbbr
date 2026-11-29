@@ -1,6 +1,6 @@
 {
   "name": "blackbox-tbbr",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "description": "BlackBox TBBR — application de bureau",
   "main": "main.js",
   "author": "TBBR",

@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* engine.c : moteur de chaîne « The Big Black Rig » (grille 2 rangées x 8 colonnes, sections parallèles, 8 scènes).
  *
  * Modèle de la maquette (interface/app) :
@@ -22,10 +23,10 @@ float sinf(float); float cosf(float); float powf(float, float); float sqrtf(floa
 #define ONE (1 << 23)
 
 /* ---------------- réserve mémoire (délais, réverbes, modulations) ---------------- */
-#define POOL1_LO 0x1C00000u
-#define POOL1_HI 0x1C30000u            /* 192 Ko */
-#define POOL2_LO 0x1C54000u
-#define POOL2_HI 0x1C70000u            /* 112 Ko */
+#define POOL1_LO MM_POOL1_LO
+#define POOL1_HI MM_POOL1_HI            /* 192 Ko */
+#define POOL2_LO MM_POOL2_LO
+#define POOL2_HI MM_POOL2_HI            /* 112 Ko */
 static u32 pool1, pool2;
 static void pool_reset(void) { pool1 = POOL1_LO; pool2 = POOL2_LO; }
 static void *pool_alloc(u32 n)
@@ -652,7 +653,7 @@ static s32 run_pit(struct st_pit *t, s32 x)
 }
 
 /* ---- FFT complexe radix 2 en virgule fixe (facteurs Q30) ---- */
-#define GFXBSS2 __attribute__((section(".gfxbss")))                 /* tampons de travail : région GFX (0x1C40000) */
+#define GFXBSS2 MM_GFXBSS                 /* tampons de travail : région GFX (0x1C40000) */
 static s32 tw_c[IR_N / 2] GFXBSS2, tw_s[IR_N / 2] GFXBSS2;
 static u8 brev[IR_N] GFXBSS2;
 static int tw_ok;
@@ -705,7 +706,7 @@ static void fft(int inv, int scale)                                  /* complexe
     else if (scale) fft_core(0, 1, IR_N);
     else fft_core(0, 0, IR_N);
 }
-#define IRAM __attribute__((section(".sram")))                     /* code exécuté en RAM (pas de défauts de cache flash) */
+#define IRAM MM_SRAM                     /* code exécuté en RAM (pas de défauts de cache flash) */
 static IRAM void fft128_fwd_scaled(void) { fft_core(0, 1, IR_N / 2); }    /* complexe 128 points (signal réel de 256, en temps réel) */
 static IRAM void fft128_inv(void) { fft_core(1, 0, IR_N / 2); }
 static s32 gre[IR_N / 2 + 1] GFXBSS2, gim[IR_N / 2 + 1] GFXBSS2;
@@ -1434,8 +1435,8 @@ int core1_alive(void);
 void core1_submit(void *mem, s32 *in, s32 *out, u32 n);
 void core1_submit_front(void *mem, s32 *in, u32 n, u32 ph);
 int core1_wait(u32 spins);
-#define C1_IN  ((s32 *)0x1C72100u)                                       /* 2 x 128 */
-#define C1_OUT ((s32 *)0x1C72500u)                                       /* 2 x 128 */
+#define C1_IN  ((s32 *)MM_C1_IN)                                       /* 2 x 128 */
+#define C1_OUT ((s32 *)MM_C1_OUT)                                       /* 2 x 128 */
 static int c1_phase, c1_primed, c1_col = -1;
 static u32 c1_timeouts;
 static s32 par_b[128], par_c[128];                                  /* section avec NAM : branche retardée d'un bloc */

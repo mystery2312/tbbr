@@ -16,6 +16,7 @@ foreach ($f in 'index.html', 'ecran.html', 'icon.svg', 'manifest.webmanifest') {
 Copy-Item (Join-Path $src 'css\*.css') (Join-Path $assets 'css')
 Copy-Item (Join-Path $src 'js\*.js') (Join-Path $assets 'js')
 Copy-Item (Join-Path $here 'web\android-midi.js') (Join-Path $assets 'js')
+Copy-Item (Join-Path $here 'web\android-ble.js') (Join-Path $assets 'js')
 Copy-Item (Join-Path $repo 'interface\fonts\*') (Join-Path $assets 'fonts')
 $u8 = New-Object Text.UTF8Encoding($false)
 foreach ($page in 'index.html', 'ecran.html') {
@@ -23,7 +24,7 @@ foreach ($page in 'index.html', 'ecran.html') {
     $h = [IO.File]::ReadAllText($p)
     $i = $h.IndexOf('<script src=')
     if ($i -lt 0) { Fail "$page : pas de <script>" }
-    $h = $h.Insert($i, "<script src=`"js/android-midi.js`"></script>`n")
+    $h = $h.Insert($i, "<script src=`"js/android-midi.js`"></script>`n<script src=`"js/android-ble.js`"></script>`n")
     # polices embarquées (l'app doit marcher sans réseau)
     $h = $h.Replace('</head>', "<style>@font-face{font-family:Inter;font-weight:400;src:url(fonts/Inter-400.woff2) format('woff2')}@font-face{font-family:Inter;font-weight:500 700;src:url(fonts/Inter-700.ttf)}@font-face{font-family:Inter;font-weight:800 900;src:url(fonts/Inter-800.ttf)}@font-face{font-family:'JetBrains Mono';src:url(fonts/JetBrainsMono-700.ttf)}</style>`n</head>")
     [IO.File]::WriteAllText($p, $h, $u8)

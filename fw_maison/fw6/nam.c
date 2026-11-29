@@ -1,4 +1,5 @@
-﻿/* nam.c : moteur NAM « A2 Lite » (WaveNet 3 canaux, 23 couches), d'après NeuralAmpModelerCore (MIT),
+#include "memmap.h"
+/* nam.c : moteur NAM « A2 Lite » (WaveNet 3 canaux, 23 couches), d'après NeuralAmpModelerCore (MIT),
  * NAM/wavenet/a2_fast.cpp (même ordre des poids, mêmes opérations).
  *
  * Par échantillon : lin = rechannel * x ; pour chaque couche : historique <- lin ; z = biais + sum_k W_k . hist[t - (K-1-k) D]
@@ -124,7 +125,7 @@ static inline void cpy(s32 *d, const s32 *s, int n)
     while (n-- > 0) *d++ = *s++;
 }
 /* couches [a, b) sur l'échange e (historique propre à chaque couche : une couche n'est jamais calculée par deux cœurs) */
-__attribute__((section(".sram"))) static void layers(struct nam *m, struct xfer *e, int a, int b)
+MM_SRAM static void layers(struct nam *m, struct xfer *e, int a, int b)
 {
     int li, n = e->n;
     for (li = a; li < b; li++) {
@@ -142,7 +143,7 @@ __attribute__((section(".sram"))) static void layers(struct nam *m, struct xfer 
     }
 }
 /* moitié avant (2e cœur) : gain, rechannel, couches [0, split) -> échange ph. in en Q23. */
-__attribute__((section(".sram"))) void nam_front(void *mem, const s32 *in, int n, int ph)
+MM_SRAM void nam_front(void *mem, const s32 *in, int n, int ph)
 {
     struct nam *m = (struct nam *)mem;
     struct xfer *e = &m->xf[ph & 1];
@@ -169,7 +170,7 @@ __attribute__((section(".sram"))) void nam_front(void *mem, const s32 *in, int n
     layers(m, e, 0, m->split);
 }
 /* moitié arrière (1er cœur) : couches [split, 23) + tête, depuis l'échange ph -> out (Q23) */
-__attribute__((section(".sram"))) void nam_back(void *mem, s32 *out, int ph)
+MM_SRAM void nam_back(void *mem, s32 *out, int ph)
 {
     struct nam *m = (struct nam *)mem;
     struct xfer *e = &m->xf[ph & 1];

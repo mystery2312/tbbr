@@ -22,11 +22,13 @@
 /fw_maison/*
 !/fw_maison/fw6/
 !/fw_maison/reboot/
+!/fw_maison/fw7/
 
 !/scripts/
 /scripts/*
 !/scripts/bb_tool.py
 !/scripts/mkfw.py
+!/scripts/migrate_l2.py
 
 # ---- sorties de compilation et fichiers locaux (partout)
 *.o
@@ -69,3 +71,6 @@ node_modules/
 *.jks
 *.keystore
 *.pass
+# fw7 : sorties de compilation ; police rendue depuis une police propriétaire (console de débogage) : locale seulement
+/fw_maison/fw7/out/
+/fw_maison/fw7/lcdfont.h

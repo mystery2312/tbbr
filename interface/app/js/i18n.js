@@ -489,6 +489,8 @@
     /* erreurs / divers */
     "Stockage du navigateur plein : exporte une sauvegarde": "Browser storage full: export a backup",
     "Aucun appareil sélectionné": "No device selected",
+    "Bluetooth éteint : active-le puis réessaie": "Bluetooth is off: turn it on and try again",
+    "Aucune pédale TBBR trouvée en Bluetooth (allumée, firmware avec Bluetooth ?)": "No TBBR pedal found over Bluetooth (switched on, firmware with Bluetooth?)",
     "Connexion impossible :": "Connection failed:",
     "Échec de connexion :": "Connection failed:",
     "Erreur :": "Error:",

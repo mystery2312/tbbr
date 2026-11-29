@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private MidiBridge midi;
+    private BleBridge ble;
     private ValueCallback<Uri[]> pending;
     private Updater updater;
 
@@ -62,6 +63,8 @@ public class MainActivity extends Activity {
 
         midi = new MidiBridge(this, web);
         web.addJavascriptInterface(midi, "TBBRMidi");
+        ble = new BleBridge(this, web);                                     // Bluetooth LE (android-ble.js)
+        web.addJavascriptInterface(ble, "TBBRBle");
         web.addJavascriptInterface(new AppBridge(), "TBBRAndroid");
 
         web.setWebViewClient(new WebViewClient() {
@@ -154,6 +157,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == BleBridge.REQ_PERM && ble != null) ble.onPermissionResult(res);
+        else super.onRequestPermissionsResult(req, perms, res);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override
@@ -167,6 +176,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (updater != null) updater.destroy();
         if (midi != null) midi.closeAll();
+        if (ble != null) ble.disconnect();
         super.onDestroy();
     }
 

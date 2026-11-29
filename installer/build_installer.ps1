@@ -1,5 +1,6 @@
-# Construit l'installateur Windows autonome BlackBox_TBBR_Installer.exe.
+﻿# Construit l'installateur Windows autonome BlackBox_TBBR_Installer.exe.
 # Prérequis : PyInstaller dans le venv du projet (.\venv\Scripts\python.exe -m pip install pyinstaller).
+param([switch]$Fw7)   # -Fw7 : embarque fw7 (fw_maison\fw7\out\app.bin, répartition 2, Bluetooth) au lieu de fw6
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Resolve-Path (Join-Path $here '..\..')
@@ -8,11 +9,13 @@ New-Item -ItemType Directory -Force $res | Out-Null
 
 Copy-Item (Join-Path $root 'blackbox\third_party\jl-uboot-tool\wl82loader.bin') (Join-Path $res 'wl82loader.bin') -Force   # MIT, kagaimiq/jl-uboot-tool
 Copy-Item (Join-Path $root 'blackbox\fw_maison\reboot\reboot.bin') (Join-Path $res 'reboot.bin') -Force           # notre programme de redémarrage
-Copy-Item (Join-Path $root 'blackbox\fw_maison\fw6\app.bin') (Join-Path $res 'app.bin') -Force
+$appSrc = if ($Fw7) { Join-Path $root 'blackbox\fw_maison\fw7\out\app.bin' } else { Join-Path $root 'blackbox\fw_maison\fw6\app.bin' }
+if (-not (Test-Path $appSrc)) { throw "firmware absent : $appSrc" }
+Copy-Item $appSrc (Join-Path $res 'app.bin') -Force
 Copy-Item (Join-Path $root 'blackbox\fw_maison\fw6\cabs.bin') (Join-Path $res 'cabs.bin') -Force        # cabs d'usine (IR, gen_cabs.py)
 
 $appHash = (Get-FileHash (Join-Path $res 'app.bin') -Algorithm SHA256).Hash.ToLower()
-"firmware TBBR fw6`napp.bin sha256 $appHash`nconstruit le $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" |
+"firmware TBBR $(if ($Fw7) { 'fw7' } else { 'fw6' })`napp.bin sha256 $appHash`nconstruit le $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" |
     Set-Content (Join-Path $res 'VERSION.txt') -Encoding utf8
 
 $py = Join-Path $root 'venv\Scripts\python.exe'
@@ -33,7 +36,7 @@ try {
         --name BlackBox_TBBR_Installer `
         --add-data "resources;resources" `
         --paths (Join-Path $root 'blackbox\scripts') `
-        --hidden-import mkfw --hidden-import bb_tool `
+        --hidden-import mkfw --hidden-import bb_tool --hidden-import migrate_l2 `
         installer_gui.py
     if ($LASTEXITCODE) { throw "PyInstaller a échoué" }
     $exe = Join-Path $here 'dist\BlackBox_TBBR_Installer.exe'

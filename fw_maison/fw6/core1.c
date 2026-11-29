@@ -1,3 +1,4 @@
+#include "memmap.h"
 /* core1.c : 2e cœur de l'AC791N.
  *  - calcul NAM d'un bloc pendant que le 1er cœur traite le reste de la chaîne (boîte aux lettres MB) ;
  *  - rendu de l'écran : les morceaux de 60 pixels sont calculés ici dans un anneau (RJ), le 1er cœur ne fait que les
@@ -15,7 +16,7 @@ extern void cpu1_entry(void);
 struct mbox { volatile u32 alive, req, done, busy; void *volatile mem; s32 *volatile in; s32 *volatile out; volatile u32 n, blocks, idle;
               volatile u32 park_req, parked; volatile u32 mode, ph; };   /* mode 1 : moitié avant du NAM (nam_front), phase ph */
 void nam_front(void *mem, const s32 *in, int n, int ph);
-#define MB ((struct mbox *)0x1C72000u)
+#define MB ((struct mbox *)MM_MB)
 #define csync() __asm__ volatile ("csync" ::: "memory")
 
 /* anneau de rendu : 32 morceaux de 60 pixels (+ empreinte), 960 morceaux par image (240 lignes x 4) */
@@ -23,9 +24,9 @@ void nam_front(void *mem, const s32 *in, int n, int ph);
 #define RJ_SPAN 60
 #define RJ_TOTAL (240 * 4)
 struct rjob { volatile u32 active, prod, cons; struct { u16 px[RJ_SPAN]; u32 hash; } s[RJ_SLOTS]; };
-#define RJ ((struct rjob *)0x1C73000u)                                  /* 0x1C73000 .. 0x1C73FA0 (après C1_IN / C1_OUT, 0x1C72100 .. 0x1C72900) */
+#define RJ ((struct rjob *)MM_RJ)                                  /* 0x1C73000 .. 0x1C73FA0 (après C1_IN / C1_OUT, 0x1C72100 .. 0x1C72900) */
 
-__attribute__((section(".sram"))) static void park_loop(void)          /* en RAM : la flash peut être occupée */
+MM_SRAM static void park_loop(void)          /* en RAM : la flash peut être occupée */
 {
     MB->parked = 1;
     csync();
@@ -69,6 +70,14 @@ void cpu1_main(void)
         else MB->idle++;                                         /* chronomètre : tours d'attente */
     }
 }
+#ifdef TBBR_RTOS
+/* fw7 : le cœur 1 est géré par le SDK ; cpu1_main (renommée tbbr_cpu1_main) tourne dans une tâche #C1. Les accès flash du
+   SDK garent eux-mêmes le cœur 1 (interruption 124) : plus de pause manuelle. */
+int core1_start(void) { return 0; }
+int core1_alive(void) { return MB->alive != 0; }
+void core1_park(void) { }
+void core1_unpark(void) { }
+#else
 /* démarre le cœur 1 ; renvoie 0 s'il a répondu */
 int core1_start(void)
 {
@@ -98,6 +107,7 @@ void core1_park(void)
     for (t = 0; t < 5000000u && !MB->parked; t++) { }
 }
 void core1_unpark(void) { MB->park_req = 0; csync(); }
+#endif /* TBBR_RTOS */
 /* soumet un bloc (non bloquant) ; le bloc précédent doit être terminé */
 void core1_submit(void *mem, s32 *in, s32 *out, u32 n)
 {
