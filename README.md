@@ -1,6 +1,6 @@
 # TBBR — The Big Black Rig
 
-Open firmware for the **M-VAVE BlackBox** multi-effects pedal (JieLi AC791N chip), with its editor (Windows and Android) and its installer.
+Open firmware for the **M-VAVE BlackBox** multi-effects pedal (JieLi AC791N chip), with its editor (Windows, Android and iOS) and its installer.
 
 - **NAM A2 Lite** captures played natively in real time (both cores, 396 MHz)
 - Factory cabinets as real impulse responses, plus 24 slots for your own IRs
@@ -34,6 +34,7 @@ Open firmware for the **M-VAVE BlackBox** multi-effects pedal (JieLi AC791N chip
 | `installer/` | Windows firmware installer (Python; HTML UI served locally) and `.tbbr` update packages |
 | `electron/` | Desktop app (Electron) bundling the editor and the installer |
 | `android/` | Android app (WebView + native USB MIDI / Bluetooth LE bridge) bundling the editor |
+| `ios/` | iOS editor (WKWebView + CoreBluetooth bridge); unsigned build via GitHub Actions |
 | `scripts/` | `bb_tool.py` (UBOOT access: backup, write, restart), `mkfw.py` (JieLi flash format) |
 | `third_party/` | USB loader (MIT) and factory cabinet IRs (CC0 / CC BY 4.0) |
 | `docs/` | Website (GitHub Pages) and documentation |
@@ -44,6 +45,7 @@ Open firmware for the **M-VAVE BlackBox** multi-effects pedal (JieLi AC791N chip
 - **fw7 firmware (Bluetooth)**: generated AC79 SDK overrides in `fw_maison/fw7/`; build with `build_fw7.ps1` against the AC79 SDK (not included).
 - **Everything** (firmware → installer → desktop app → website): `powershell -File build_all.ps1` (PyInstaller in `..\venv`, `npm install` in `electron/`).
 - **Android**: `powershell -File android\build_apk.ps1` (Android SDK, JDK 17+).
+- **iOS**: source in `ios/`; `.github/workflows/ios.yml` builds an unsigned IPA on a macOS runner, to sideload with Sideloadly/AltStore. See `ios/README.md`.
 - **Release**: bump `FW_VERSION` in `fw_maison/fw6/main.c` and `version` in `electron/package.json`, then `powershell -File release.ps1`.
 - **Beta**: set a version like `0.9.5-beta.1` in `electron/package.json`, then `powershell -File beta.ps1`. It builds and publishes only to the private `mystery2312/tbbr-beta` repository; `release.ps1` refuses beta versions.
 

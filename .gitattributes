@@ -1,0 +1,4 @@
+*.sh text eol=lf
+ios/** text eol=lf
+ios/**/*.png binary
+.github/workflows/*.yml text eol=lf

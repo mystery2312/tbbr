@@ -1,0 +1,73 @@
+name: TBBR
+options:
+  bundleIdPrefix: com.tbbr
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.9.8"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+targets:
+  TBBR:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: TBBR
+        excludes:
+          - "Web/**"
+          - "Info.plist"
+      - path: TBBR/Web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tbbr.blackbox.ios
+        PRODUCT_NAME: TBBR
+        INFOPLIST_FILE: TBBR/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_BITCODE: NO
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: TBBR/Info.plist
+      properties:
+        CFBundleDisplayName: BlackBox TBBR
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: fr
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: true
+        UIUserInterfaceStyle: Dark
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        NSBluetoothAlwaysUsageDescription: "TBBR uses Bluetooth LE to connect to the pedal."
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+
+schemes:
+  TBBR:
+    build:
+      targets:
+        TBBR: all
+    run:
+      config: Debug
+    archive:
+      config: Release
