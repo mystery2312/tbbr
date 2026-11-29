@@ -133,7 +133,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h3>Depuis l'app (conseillé)</h3>
 <p>Quand une nouvelle version est publiée, un bandeau <b>« Mettre à jour la pédale »</b> apparaît dans l'app dès que la pédale est connectée. Un clic : l'app télécharge le paquet de mise à jour et lance l'installateur, qui fait la mise à jour tout seul. Tes presets, IR, captures NAM et réglages sont conservés. Une nouvelle version de l'app elle-même est aussi signalée.</p>
 <h3>À la main</h3>
-<p>Chaque <a href="https://github.com/mystery2312/tbbr/releases">release</a> contient un petit fichier <code>TBBR_fw6_x.y.tbbr</code>. Ouvre l'installateur, glisse le fichier dans sa fenêtre (ou clique sur « Nouvelle version ? »), puis <b>Mettre à jour vers x.y</b>. Le paquet est vérifié (empreinte SHA-256, version, taille) avant toute écriture.</p>
+<p>Chaque <a href="https://github.com/mystery2312/tbbr/releases">release</a> contient un petit fichier <code>TBBR_fw7_x.y.tbbr</code>. Ouvre l'installateur, glisse le fichier dans sa fenêtre (ou clique sur « Nouvelle version ? »), puis <b>Mettre à jour vers x.y</b>. Le paquet est vérifié (empreinte SHA-256, version, taille) avant toute écriture.</p>
+<p><b>Passage en fw7 0.3 :</b> la nouvelle répartition garde <b>48 presets</b> (01-48) et <b>24 IR</b>. Les emplacements de presets 49-80 et les IR 25-32 ne sont pas migrés ; l'installateur les liste. Une sauvegarde complète est faite automatiquement avant l'écriture.</p>
 <h3>Presets d'usine</h3>
 <p>Une nouvelle version peut améliorer les presets d'usine. Ceux que tu n'as jamais modifiés sont mis à jour automatiquement. Pour remplacer tous les presets qui portent le nom d'un preset d'usine : <b>Appareil → Recharger les presets d'usine</b> (tes autres presets ne sont pas touchés).</p>
 
@@ -149,7 +150,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h3>Façade</h3>
 <table>
   <tr><th>Commande</th><th>Action</th></tr>
-  <tr><td><kbd>HOME</kbd></td><td>Écran d'accueil (chaîne du preset). <b>Maintenu 0,6 s</b> : sauvegarder le preset (tourner <kbd>PARA</kbd> pour choisir l'emplacement 01–80, appuyer pour sauver, une autre touche pour annuler).</td></tr>
+  <tr><td><kbd>HOME</kbd></td><td>Écran d'accueil (chaîne du preset). <b>Maintenu 0,6 s</b> : sauvegarder le preset (tourner <kbd>PARA</kbd> pour choisir l'emplacement 01–48, appuyer pour sauver, une autre touche pour annuler).</td></tr>
   <tr><td><kbd>FX</kbd> <kbd>AMP</kbd> <kbd>MOD</kbd> <kbd>DLY</kbd> <kbd>REV</kbd> <kbd>CAB</kbd></td><td>Page du bloc de cette famille dans le preset. <b>Maintenue 0,6 s</b> : menu du bloc (<b>ajouter</b>, <b>déplacer</b>, <b>supprimer</b>). Une famille vide ouvre directement l'ajout. Les LED montrent la page affichée et servent de vu-mètre de sortie ; la LED <kbd>HOME</kbd> bat le tap tempo.</td></tr>
   <tr><td><kbd>PARA</kbd></td><td><b>Tourner</b> : choisir / régler (sens horaire = suivant). <b>Appuyer</b> : entrer / valider. <b>Maintenir 0,6 s</b> : activer ou couper (bypass) le bloc sélectionné.</td></tr>
   <tr><td><kbd>MASTER</kbd></td><td>Volume de sortie (−60 à +6 dB), affiché à l'écran pendant le réglage.</td></tr>
@@ -165,7 +166,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 </table>
 <p>Le mode se choisit dans l'app (vue Contrôles) et la pédale le mémorise.</p>
 <h3>Presets et scènes</h3>
-<p>La pédale garde <b>80 presets</b> (01 à 80), dont 20 presets d'usine. Chaque preset a <b>8 scènes</b> : une scène mémorise quels blocs sont actifs et leurs réglages, pour changer de son sans changer de preset.</p>
+<p>La pédale garde <b>48 presets</b> (01 à 48), dont 20 presets d'usine. Chaque preset a <b>8 scènes</b> : une scène mémorise quels blocs sont actifs et leurs réglages, pour changer de son sans changer de preset.</p>
 <h3>Ajouter, déplacer, supprimer un bloc</h3>
 <p>Tout se fait sur la pédale, sans ordinateur. <b>Maintiens une touche FX / AMP / MOD / DLY / REV / CAB</b> pour ouvrir le menu du bloc affiché : <b>+ Ajouter un bloc</b>, <b>Déplacer</b> ou <b>Supprimer</b>. Tourne <b>PARA</b> pour choisir l'action et appuie pour valider ; <b>HOME</b> annule. Dans l'ajout, choisis le modèle avec PARA puis appuie : le bloc va dans la première case libre (après la rangée A, puis dans un trou de A, puis en B). En déplacement, PARA fait glisser le bloc à gauche ou à droite ; appuie pour terminer. La suppression demande une confirmation <b>Oui / Non</b> (Non par défaut). Les réglages et les 8 scènes suivent le bloc. Le preset devient « modifié » : maintiens HOME pour le sauvegarder.</p>
 
@@ -199,7 +200,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h2 id="ir">Baffles et IR</h2>
 <ul>
   <li><b>Baffles d'usine</b> : les blocs <b>« 4x12 V30 »</b> et <b>« Combo »</b> jouent 11 vraies réponses impulsionnelles (4x12 Vintage 30, 2x12 ouvert/fermé/mi-ouvert, 1x12, 4x10). Réglages : Baffle, Position (brillance), Distance (effet de proximité), Low Cut, High Cut.</li>
-  <li><b>Tes IR</b> : vue <b>IR</b>, glisse un fichier <code>.wav</code> (48,1 kHz, mono ; au-delà de 2 048 points il est tronqué avec un fondu), envoie-le dans un des <b>32 emplacements</b>, puis utilise un bloc « IR Loader ».</li>
+  <li><b>Tes IR</b> : vue <b>IR</b>, glisse un fichier <code>.wav</code> (48,1 kHz, mono ; au-delà de 2 048 points il est tronqué avec un fondu), envoie-le dans un des <b>24 emplacements</b>, puis utilise un bloc « IR Loader ».</li>
   <li>Nos amplis n'ont pas de haut-parleur intégré : <b>mets toujours un baffle ou une IR après un ampli</b>.</li>
 </ul>
 
@@ -210,6 +211,14 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <li>L'app <b>vérifie ses mises à jour</b> au lancement (puis toutes les 6 h) : si une version plus récente existe, elle propose de télécharger l'APK et Android l'installe par-dessus l'ancienne. Autorise « installer des applications inconnues » pour TBBR la première fois.</li>
   <li>L'app Android <b>ne peut pas installer ni mettre à jour le firmware</b> : utilise un PC Windows pour cela.</li>
 </ul>
+
+<h2 id="bluetooth">Bluetooth</h2>
+<p>Avec le firmware fw7 0.3, la pédale est visible en Bluetooth LE sous le nom <b>TBBR BlackBox</b>. Deux appareils peuvent être connectés en même temps :</p>
+<ul>
+<li><b>l'app TBBR</b> (Android, ou navigateur compatible Web Bluetooth) se connecte au service <code>0xAE30</code> et retrouve l'éditeur complet ;</li>
+<li><b>un contrôleur BLE-MIDI</b> (footswitch, clavier...) se connecte au service BLE-MIDI standard <code>03B80E5A-EDE8-4B33-A751-6CE34EC4C700</code> et envoie ses Program Change pour changer de preset.</li>
+</ul>
+<p>L'app et le contrôleur peuvent rester connectés ensemble. La mise à jour du firmware et la sauvegarde complète passent toujours par l'USB.</p>
 
 <h2 id="trouble">Dépannage</h2>
 <table>
@@ -235,8 +244,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <tr><td>Processeur</td><td>JieLi <b>AC791N</b>, 2 cœurs, <b>396 MHz</b> (360 MHz d'origine).</td></tr>
   <tr><td>Audio</td><td><b>48,1 kHz</b>, blocs de 128 échantillons. Le réseau NAM est réparti sur les deux cœurs.</td></tr>
   <tr><td>NAM</td><td>Captures <b>A2 Lite</b>, <b>16 slots × 8 Ko</b>. Un seul bloc NAM par preset, latence d'un bloc (2,7 ms).</td></tr>
-  <tr><td>Presets / scènes</td><td><b>80 presets</b> (01 à 80, sans banques), <b>8 scènes</b>, grille <b>2 × 8</b>, sections parallèles avec balance A/B.</td></tr>
-  <tr><td>IR</td><td><b>32 slots × 2 048 points</b>, plus 11 baffles d'usine en vraies réponses impulsionnelles.</td></tr>
+  <tr><td>Presets / scènes</td><td><b>48 presets</b> (01 à 48, sans banques), <b>8 scènes</b>, grille <b>2 × 8</b>, sections parallèles avec balance A/B.</td></tr>
+  <tr><td>IR</td><td><b>24 slots × 2 048 points</b>, plus 11 baffles d'usine en vraies réponses impulsionnelles.</td></tr>
   <tr><td>Stockage</td><td>Tout est dans la flash de la pédale : presets, IR, captures NAM et réglages. La sauvegarde complète fait 1 Mio.</td></tr>
   <tr><td>Éditeurs</td><td>App Windows portable (10/11) et app Android (7+ en USB OTG).</td></tr>
   <tr><td>Mise à jour</td><td>Windows uniquement, par l'installateur. Le bootloader/SPL n'est jamais modifié.</td></tr>
@@ -247,8 +256,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <tr><th>Plateforme</th><th>Support</th></tr>
   <tr><td>Pédale</td><td>M-VAVE BlackBox avec firmware officiel <b>V19</b>. Les versions 022/023 doivent d'abord repasser en V19 avec M-UPGRADE.</td></tr>
   <tr><td>Windows</td><td>Windows 10 et 11, app portable (un seul exe).</td></tr>
-  <tr><td>Android</td><td>Android 7 ou plus, câble/adaptateur USB OTG. Édition seulement : le flash du firmware demande un PC Windows.</td></tr>
-  <tr><td>Connexion</td><td>USB MIDI classe compatible. L'éditeur Bluetooth n'est pas encore disponible.</td></tr>
+  <tr><td>Android</td><td>Android 7 ou plus, USB OTG ou Bluetooth LE. Édition seulement : le flash du firmware demande un PC Windows.</td></tr>
+  <tr><td>Connexion</td><td>USB MIDI ou Bluetooth LE (fw7 0.3) : l'app et un contrôleur BLE-MIDI peuvent être connectés en même temps. La mise à jour du firmware passe par l'USB.</td></tr>
 </table>
 
 <h2 id="faq">FAQ</h2>
@@ -261,7 +270,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h2 id="changelog">Journal des versions</h2>
 <ul class="changelog">
   
-  <li><b>0.9.8</b>Bluetooth multi-connexions : app TBBR et contrôleur BLE-MIDI en même temps, ré-annonce corrigée après la 1re connexion, présentation USB JieLi ; app 0.9.8 : paysage forcé sur Android, lecture du preset plus tolérante ; firmware fw7 0.3, app 0.9.8.</li>
+  <li><b>0.9.8</b>Bluetooth multi-connexions : app TBBR et contrôleur BLE-MIDI en même temps, ré-annonce corrigée après la 1re connexion, présentation USB JieLi ; app 0.9.8 : paysage forcé sur Android, lecture du preset plus tolérante ; firmware fw7 0.3, app 0.9.8. Passage en fw7 : 48 presets et 24 IR ; les emplacements 49-80 et IR 25-32 ne sont pas migrés (l'installateur les liste).</li>
   <li><b>0.9.7</b>Pédales qui redémarrent en boucle : mode sans échec après 3 redémarrages anormaux (son direct, 360 MHz, un seul cœur, écran SAFE MODE avec la cause), cause du redémarrage précédent affichée sous le logo, boutons lus appuyés au démarrage ignorés jusqu'au relâchement, état des boutons dans le diagnostic, firmware fw6 0.20, app 0.9.7.</li>
   <li><b>0.9.6</b>Écran figé sur le logo corrigé (repli si le 2e cœur ne dessine plus), écran de diagnostic au démarrage, journal de diagnostic dans l'installateur. Amplis recalibrés (saturation réelle), Fuzz / Metal / ampli basse refaits, presets d'usine revus, DSP allégé (gate, compresseurs, réverbes), Program Change USB (pédalier externe), mises à jour automatiques Windows et Android, récupération par HOME, firmware fw6 0.19, app 0.9.6.</li>
   <li><b>0.9.5</b>Optimisations DSP à son identique (classification des blocs, délais, réverbes), firmware fw6 0.13, app 0.9.5.</li>
@@ -319,7 +328,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h3>From the app (recommended)</h3>
 <p>When a new version is published, an <b>"Update the pedal"</b> banner appears in the app as soon as the pedal is connected. One click: the app downloads the update package and starts the installer, which performs the update on its own. Your presets, IRs, NAM captures and settings are kept. A new version of the app itself is also announced.</p>
 <h3>By hand</h3>
-<p>Every <a href="https://github.com/mystery2312/tbbr/releases">release</a> contains a small <code>TBBR_fw6_x.y.tbbr</code> file. Open the installer, drop the file into its window (or click "New version?"), then <b>Update to x.y</b>. The package is verified (SHA-256, version, size) before anything is written.</p>
+<p>Every <a href="https://github.com/mystery2312/tbbr/releases">release</a> contains a small <code>TBBR_fw7_x.y.tbbr</code> file. Open the installer, drop the file into its window (or click "New version?"), then <b>Update to x.y</b>. The package is verified (SHA-256, version, size) before anything is written.</p>
+<p><b>Moving to fw7 0.3:</b> the new layout keeps <b>48 presets</b> (01-48) and <b>24 IRs</b>. Preset slots 49-80 and IRs 25-32 are not migrated; the installer lists them. A full backup is made automatically before writing.</p>
 <h3>Factory presets</h3>
 <p>A new version may improve the factory presets. The ones you never changed are updated automatically. To replace every preset that has the name of a factory preset: <b>Device → Reload factory presets</b> (your other presets are not touched).</p>
 
@@ -335,7 +345,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h3>Front panel</h3>
 <table>
   <tr><th>Control</th><th>Action</th></tr>
-  <tr><td><kbd>HOME</kbd></td><td>Home screen (preset chain). <b>Held 0.6 s</b>: save the preset (turn <kbd>PARA</kbd> to choose slot 01–80, press to save, any other key to cancel).</td></tr>
+  <tr><td><kbd>HOME</kbd></td><td>Home screen (preset chain). <b>Held 0.6 s</b>: save the preset (turn <kbd>PARA</kbd> to choose slot 01–48, press to save, any other key to cancel).</td></tr>
   <tr><td><kbd>FX</kbd> <kbd>AMP</kbd> <kbd>MOD</kbd> <kbd>DLY</kbd> <kbd>REV</kbd> <kbd>CAB</kbd></td><td>Page of the block of that family in the preset. <b>Held 0.6 s</b>: block menu (<b>add</b>, <b>move</b>, <b>delete</b>). An empty family opens the add screen directly. The LEDs show the current page and act as an output level meter; the <kbd>HOME</kbd> LED blinks the tap tempo.</td></tr>
   <tr><td><kbd>PARA</kbd></td><td><b>Turn</b>: select / adjust (clockwise = next). <b>Press</b>: enter / confirm. <b>Hold 0.6 s</b>: switch the selected block on or off (bypass).</td></tr>
   <tr><td><kbd>MASTER</kbd></td><td>Output volume (−60 to +6 dB), shown on screen while turning.</td></tr>
@@ -351,7 +361,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 </table>
 <p>The mode is chosen in the app (Controls view) and remembered by the pedal.</p>
 <h3>Presets and scenes</h3>
-<p>The pedal stores <b>80 presets</b> (01 to 80), including 20 factory presets. Each preset has <b>8 scenes</b>: a scene remembers which blocks are on and their settings, to change sound without changing preset.</p>
+<p>The pedal stores <b>48 presets</b> (01 to 48), including 20 factory presets. Each preset has <b>8 scenes</b>: a scene remembers which blocks are on and their settings, to change sound without changing preset.</p>
 <h3>Add, move or delete a block</h3>
 <p>Everything happens on the pedal, no computer needed. <b>Hold an FX / AMP / MOD / DLY / REV / CAB key</b> to open the menu for the displayed block: <b>+ Add a block</b>, <b>Move</b> or <b>Delete</b>. Turn <b>PARA</b> to choose and press to confirm; <b>HOME</b> cancels. When adding, choose the model with PARA and press: the block goes to the first free slot (after lane A, then a gap in A, then lane B). When moving, PARA slides the block left or right; press to finish. Deleting asks for <b>Yes / No</b> confirmation (No by default). Settings and the 8 scenes follow the block. The preset becomes “modified”: hold HOME to save it.</p>
 
@@ -385,7 +395,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 <h2 id="ir-en">Cabinets and IRs</h2>
 <ul>
   <li><b>Factory cabinets</b>: the <b>"4x12 V30"</b> and <b>"Combo"</b> blocks play 11 real impulse responses (4x12 Vintage 30, 2x12 open/closed/half-open, 1x12, 4x10). Settings: Cabinet, Position (brightness), Distance (proximity effect), Low Cut, High Cut.</li>
-  <li><b>Your IRs</b>: <b>IR</b> view, drop a <code>.wav</code> file (48.1 kHz, mono; beyond 2,048 samples it is truncated with a fade), send it to one of the <b>32 slots</b>, then use an "IR Loader" block.</li>
+  <li><b>Your IRs</b>: <b>IR</b> view, drop a <code>.wav</code> file (48.1 kHz, mono; beyond 2,048 samples it is truncated with a fade), send it to one of the <b>24 slots</b>, then use an "IR Loader" block.</li>
   <li>Our amps have no built-in speaker: <b>always put a cabinet or an IR after an amp</b>.</li>
 </ul>
 
@@ -396,6 +406,14 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <li>The app <b>checks for its own updates</b> on launch (then every 6 hours): when a newer version exists it offers the APK and Android installs it over the previous one. Allow “install unknown apps” for TBBR the first time.</li>
   <li>The Android app <b>cannot install or update the firmware</b>: use a Windows PC for that.</li>
 </ul>
+
+<h2 id="bluetooth-en">Bluetooth</h2>
+<p>With fw7 0.3, the pedal is visible over Bluetooth LE as <b>TBBR BlackBox</b>. Two devices can be connected at the same time:</p>
+<ul>
+<li><b>the TBBR app</b> (Android, or a Web Bluetooth-compatible browser) connects to service <code>0xAE30</code> and gets the full editor;</li>
+<li><b>a BLE-MIDI controller</b> (footswitch, keyboard...) connects to the standard BLE-MIDI service <code>03B80E5A-EDE8-4B33-A751-6CE34EC4C700</code> and sends Program Change messages to switch presets.</li>
+</ul>
+<p>The app and the controller can stay connected together. Firmware updates and the full backup always use USB.</p>
 
 <h2 id="trouble-en">Troubleshooting</h2>
 <table>
@@ -421,8 +439,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <tr><td>Processor</td><td>JieLi <b>AC791N</b>, 2 cores, <b>396 MHz</b> (360 MHz stock).</td></tr>
   <tr><td>Audio</td><td><b>48.1 kHz</b>, 128-sample blocks. The NAM network is split across both cores.</td></tr>
   <tr><td>NAM</td><td><b>A2 Lite</b> captures, <b>16 slots × 8 KB</b>. One NAM block per preset, one block of latency (2.7 ms).</td></tr>
-  <tr><td>Presets / scenes</td><td><b>80 presets</b> (01 to 80, no banks), <b>8 scenes</b>, <b>2 × 8</b> grid, parallel sections with A/B balance.</td></tr>
-  <tr><td>IR</td><td><b>32 slots × 2,048 points</b>, plus 11 factory cabinets as real impulse responses.</td></tr>
+  <tr><td>Presets / scenes</td><td><b>48 presets</b> (01 to 48, no banks), <b>8 scenes</b>, <b>2 × 8</b> grid, parallel sections with A/B balance.</td></tr>
+  <tr><td>IR</td><td><b>24 slots × 2,048 points</b>, plus 11 factory cabinets as real impulse responses.</td></tr>
   <tr><td>Storage</td><td>Everything lives in the pedal's flash: presets, IRs, NAM captures and settings. A full backup is 1 MiB.</td></tr>
   <tr><td>Editors</td><td>Portable Windows app (10/11) and Android app (7+ over USB OTG).</td></tr>
   <tr><td>Updates</td><td>Windows only, through the installer. The bootloader/SPL is never modified.</td></tr>
@@ -433,8 +451,8 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
   <tr><th>Platform</th><th>Support</th></tr>
   <tr><td>Pedal</td><td>M-VAVE BlackBox running official <b>V19</b> firmware. Versions 022/023 must first go back to V19 with M-UPGRADE.</td></tr>
   <tr><td>Windows</td><td>Windows 10 and 11, portable app (a single exe).</td></tr>
-  <tr><td>Android</td><td>Android 7 or newer, USB OTG cable/adapter. Editing only: firmware flashing requires a Windows PC.</td></tr>
-  <tr><td>Connection</td><td>Class-compliant USB MIDI. The Bluetooth editor is not available yet.</td></tr>
+  <tr><td>Android</td><td>Android 7 or newer, USB OTG or Bluetooth LE. Editing only: firmware flashing requires a Windows PC.</td></tr>
+  <tr><td>Connection</td><td>USB MIDI or Bluetooth LE (fw7 0.3): the app and a BLE-MIDI controller can be connected at the same time. Firmware updates use USB.</td></tr>
 </table>
 
 <h2 id="faq-en">FAQ</h2>
@@ -446,7 +464,7 @@ footer { border-top: 1px solid var(--line); padding: 26px 16px 40px; color: var(
 
 <h2 id="changelog-en">Changelog</h2>
 <ul class="changelog">
-  <li><b>0.9.8</b>Bluetooth multi-connection: TBBR app and BLE-MIDI controller at the same time, fixed re-advertising after the first connection, JieLi USB layout; app 0.9.8: forced landscape on Android, more tolerant preset read; fw7 0.3 firmware, app 0.9.8.</li>
+  <li><b>0.9.8</b>Bluetooth multi-connection: TBBR app and BLE-MIDI controller at the same time, fixed re-advertising after the first connection, JieLi USB layout; app 0.9.8: forced landscape on Android, more tolerant preset read; fw7 0.3 firmware, app 0.9.8. fw7 layout: 48 presets and 24 IRs; slots 49-80 and IRs 25-32 are not migrated (the installer lists them).</li>
   <li><b>0.9.7</b>Pedals restarting in a loop: safe mode after 3 abnormal restarts (dry sound, 360 MHz, single core, SAFE MODE screen with the cause), previous restart cause shown under the logo, buttons read as pressed at startup ignored until released, button state in the diagnostic, fw6 0.20 firmware, app 0.9.7.</li>
   <li><b>0.9.6</b>Fixed pedal stuck on the logo (fallback when the second core stops drawing), startup diagnostic screen, diagnostic line in the installer log. Recalibrated amps (realistic breakup), new Fuzz / Metal / bass amp, revised factory presets, lighter DSP (gate, compressors, reverbs), USB Program Change (external footswitch), automatic Windows and Android updates, HOME recovery, fw6 0.19 firmware, app 0.9.6.</li>
   <li><b>0.9.5</b>CPU optimizations with unchanged sound (block classification, delays, reverbs), fw6 0.13 firmware, app 0.9.5.</li>
