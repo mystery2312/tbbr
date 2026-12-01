@@ -45,7 +45,7 @@ enum { RB_MAGIC = 0, RB_BOOTS, RB_STAGE, RB_HALVES, RB_EXIT, RB_OVERRUNS, RB_TIM
 enum { RB_PEXIT = 26, RB_PUP, RB_PSTAGE, RB_PMARK, RB_PLOAD };   /* démarrage précédent : cause, durée (blocs), étape, marqueur, charge max */
 #define FW_MAGIC 0x46573452u                    /* "R4WF" */
 #ifdef TBBR_RTOS
-#define FW_VERSION "TBBR fw7 0.3"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
+#define FW_VERSION "TBBR fw7 0.4"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
 #else
 #define FW_VERSION "TBBR fw6 0.20"
 #endif
@@ -1174,6 +1174,8 @@ void tbbr_load_report(u32 avg, u32 worst)
     RB[RB_LOADNOW] = avg;
     if (worst > RB[RB_LOADMAX]) RB[RB_LOADMAX] = worst;
 }
+/* fw7 (app_main.c) : bloc audio traité trop tard (la moitié a déjà été reprise par le DMA) : « retards » de bbc stats */
+void tbbr_late(void) { RB[RB_OVERRUNS] += 1; }
 int tbbr_ui_step(void)
 {
 #ifdef TBBR_FW7_NOLCD

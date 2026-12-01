@@ -168,8 +168,16 @@ static void tb_timer_start(void) { TMR3_CON = 0; TMR3_CNT = 0; TMR3_PRD = 0xFFFF
 static inline u32 tb_now(void) { return TMR3_CNT & 0xFFFFu; }
 volatile u32 tbbr_alnk_irqs, tbbr_audio_mode;                     /* mode 1 = interruption, 2 = scrutation (repli) */
 static volatile u32 tbbr_init_done;
+/* diagnostic des craquements : instant de l'interruption (TIMER3) ; tbbr_audiodiag (lisible par la commande 0x15) :
+   [0] retard max interruption -> début du traitement, [1] durée max du traitement, [2] période d'un bloc,
+   [3] blocs en retard (retard + durée > période : la moitié traitée a déjà été reprise par le DMA), en pas du TIMER3 ;
+   remis à zéro toutes les ~10 s sauf [3]. */
+volatile u32 tbbr_audiodiag[8];
+static volatile u32 tbbr_irq_t;
+static u32 tb_now(void);
 ___interrupt static void tbbr_alnk_isr(void)
 {
+    tbbr_irq_t = tb_now();
     ALNK_CON2 |= 2;                                                /* acquitte le demi-tampon (comme process_half) */
     if (ALNK_CON2 & (1u << 4)) ALNK_CON2 |= 1;
     tbbr_alnk_irqs++;
@@ -199,12 +207,23 @@ static void tbbr_audio_task(void *p)
         tb_timer_start();
         for (;;) {
             u32 a, d;
+            u32 lat;
             os_sem_pend(&tbbr_audio_sem, 0);
             a = tb_now();
+            lat = (a - tbbr_irq_t) & 0xFFFFu;
             if (!tbbr_audio_block()) continue;                          /* 2e IRQ de la même moitié */
             d = (tb_now() - a) & 0xFFFFu;
             if (have) {
                 u32 p = (a - prev) & 0xFFFFu;
+                if (lat > tbbr_audiodiag[0]) tbbr_audiodiag[0] = lat;
+                if (d > tbbr_audiodiag[1]) tbbr_audiodiag[1] = d;
+                if (p > tbbr_audiodiag[2] / 2u && p < tbbr_audiodiag[2] * 2u + 1u) tbbr_audiodiag[2] = (tbbr_audiodiag[2] * 7u + p) / 8u;
+                else if (!tbbr_audiodiag[2]) tbbr_audiodiag[2] = p;
+                if (tbbr_audiodiag[2] && lat + d > tbbr_audiodiag[2]) {
+                    tbbr_audiodiag[3]++;
+                    { extern void tbbr_late(void); tbbr_late(); }      /* « retards » de bbc stats */
+                }
+                if (++tbbr_audiodiag[4] >= 3750u) { tbbr_audiodiag[4] = 0; tbbr_audiodiag[0] = 0; tbbr_audiodiag[1] = 0; }
                 if (p) { u32 pc = d * 100u / p; if (pc > worst) worst = pc; }
                 busy += d; span += p;
                 if (++n >= 375u) {

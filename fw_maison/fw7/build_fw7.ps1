@@ -76,7 +76,7 @@ try {
     $fw6 = Join-Path (Split-Path -Parent $w) 'fw6'
     # sources de fw6 : mêmes options que fw6 (flottant logiciel). -mcpu=r3 (FPU) essayé le 2026-11-28 : aucun gain sur le
 # chemin audio (moteur en virgule fixe Q23), seulement sur le calcul des coefficients.
-$cf6 = @('--target=pi32v2', '-mllvm', '-pi32v2-large-program=true', '-O2', '-ffreestanding', '-fno-builtin', '-DTBBR_RTOS', '-DUSB_JL_LAYOUT',
+$cf6 = @('--target=pi32v2', '-mllvm', '-pi32v2-large-program=true', '-O2', '-ffreestanding', '-fno-builtin', '-DTBBR_RTOS',
              "-DTBBR_POOL1_SIZE=$Pool1", "-DTBBR_POOL2_SIZE=$Pool2",
              '-Dwdt_clear=tbbr_wdt_clear', '-Djiffies=tbbr_jiffies', '-Dcpu1_main=tbbr_cpu1_main', "-I$fw6")
     $fpu = @('-Xclang', '-target-feature', '-Xclang', '+fprev1')
