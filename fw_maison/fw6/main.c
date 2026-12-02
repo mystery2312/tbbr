@@ -45,7 +45,7 @@ enum { RB_MAGIC = 0, RB_BOOTS, RB_STAGE, RB_HALVES, RB_EXIT, RB_OVERRUNS, RB_TIM
 enum { RB_PEXIT = 26, RB_PUP, RB_PSTAGE, RB_PMARK, RB_PLOAD };   /* démarrage précédent : cause, durée (blocs), étape, marqueur, charge max */
 #define FW_MAGIC 0x46573452u                    /* "R4WF" */
 #ifdef TBBR_RTOS
-#define FW_VERSION "TBBR fw7 0.4"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
+#define FW_VERSION "TBBR fw7 0.8"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
 #else
 #define FW_VERSION "TBBR fw6 0.20"
 #endif

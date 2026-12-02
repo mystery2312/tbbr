@@ -29,11 +29,14 @@ const struct irq_info irq_info_table[] = {
 };
 
 /*任务列表 */
+/* TBBR : tâches du système épinglées au cœur 0 (préfixe #C0, comme btctrler / btstack). Libres, elles passaient aussi sur le
+   cœur 1 devant tbbr_core1 (priorité 5), qui calcule la moitié avant de la NAM : le cœur 0 l'attendait, blocs audio jusqu'à
+   385 % de la période et craquements sur les presets avec NAM (mesuré le 2026-12-02 avec fw7 0.4 : 0 retard sans NAM). */
 const struct task_info task_info_table[] = {
-    {"app_core",            15,     1024,   256   },
-    {"sys_event",           29,      512,   0     },
-    {"systimer",            14,      256,   0     },
-    {"sys_timer",            9,      512,   64    },
+    {"#C0app_core",         15,     1024,   256   },
+    {"#C0sys_event",        29,      512,   0     },
+    {"#C0systimer",         14,      256,   0     },
+    {"#C0sys_timer",         9,      512,   64    },
 #ifdef CONFIG_BT_ENABLE
 #if CPU_CORE_NUM > 1
     {"#C0btctrler",         19,      512,   384   },
@@ -192,6 +195,10 @@ static void tbbr_audio_task(void *p)
 #endif     /* l'écran passe à TBBR */
     tbbr_fw_init();
     printf("horloge : %d MHz\n", clock_set_mhz(396));              /* comme fw6 : après l'init audio / USB */
+    {   /* diagnostic : horloges vues par le SDK (Hz) dans tbbr_audiodiag[5..7] : processeur, bus HSB, bus LSB */
+        extern int clk_get(const char *name);
+        tbbr_audiodiag[5] = (u32)clk_get("sys"); tbbr_audiodiag[6] = (u32)clk_get("hsb"); tbbr_audiodiag[7] = (u32)clk_get("lsb");
+    }
     tbbr_mark(40);
     os_sem_create(&tbbr_audio_sem, 0);
     request_irq(IRQ_ALNK_IDX, 6, tbbr_alnk_isr, 0);
@@ -211,6 +218,7 @@ static void tbbr_audio_task(void *p)
             os_sem_pend(&tbbr_audio_sem, 0);
             a = tb_now();
             lat = (a - tbbr_irq_t) & 0xFFFFu;
+            if (lat > 0x8000u) lat = 0;                                 /* interruption arrivée après le début : pas un retard */
             if (!tbbr_audio_block()) continue;                          /* 2e IRQ de la même moitié */
             d = (tb_now() - a) & 0xFFFFu;
             if (have) {

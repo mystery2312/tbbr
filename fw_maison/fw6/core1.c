@@ -47,6 +47,15 @@ static void render_one(void)
     RJ->prod = p + 1;
     csync();
 }
+#ifdef TBBR_RTOS
+/* diagnostic des craquements (fw7, TIMER3 de app_main.c, 16 bits libre) : tbbr_c1diag = [0] délai max demande -> prise en
+   charge, [1] durée max de la moitié avant NAM, [2] demandes prises en charge en retard (> 25 % de période), [3] moitiés
+   avant longues (> 95 %), [4] attente max du 1er cœur (engine.c), [5] attentes longues du 1er cœur (> 10 %), [6] compteur.
+   [0] [1] [4] remis à zéro toutes les 3750 demandes (~10 s). Période de référence : tbbr_audiodiag[2]. */
+#define C1_T3() ((*(volatile u32 *)0x10704u) & 0xFFFFu)
+volatile u32 tbbr_c1diag[8], tbbr_c1_sub_t;
+extern volatile u32 tbbr_audiodiag[8];
+#endif
 void cpu1_main(void)
 {
     MB->alive = 1;
@@ -57,10 +66,20 @@ void cpu1_main(void)
             u32 i, n = MB->n;
             void *mem = MB->mem;
             s32 *in = MB->in, *out = MB->out;
+#ifdef TBBR_RTOS
+            u32 t0 = C1_T3(), per = tbbr_audiodiag[2] ? tbbr_audiodiag[2] : 2742, dl = (t0 - tbbr_c1_sub_t) & 0xFFFFu, dd;
+#endif
             MB->busy = 1;
             if (mem && MB->mode == 1) nam_front(mem, in, (int)n, (int)MB->ph);
             else if (mem) nam_run(mem, in, out, (int)n);
             else for (i = 0; i < n; i++) out[i] = in[i];
+#ifdef TBBR_RTOS
+            dd = (C1_T3() - t0) & 0xFFFFu;
+            if (dl < 0x8000u) { if (dl > tbbr_c1diag[0]) tbbr_c1diag[0] = dl; if (dl * 4 > per) tbbr_c1diag[2]++; }
+            if (dd > tbbr_c1diag[1]) tbbr_c1diag[1] = dd;
+            if (dd * 100 > per * 95) tbbr_c1diag[3]++;
+            if (++tbbr_c1diag[6] >= 3750u) { tbbr_c1diag[6] = 0; tbbr_c1diag[0] = tbbr_c1diag[1] = tbbr_c1diag[4] = 0; }
+#endif
             MB->blocks++;
             MB->busy = 0;
             csync();
@@ -120,6 +139,9 @@ void core1_submit(void *mem, s32 *in, s32 *out, u32 n)
 void core1_submit_front(void *mem, s32 *in, u32 n, u32 ph)
 {
     MB->mem = mem; MB->in = in; MB->out = 0; MB->n = n; MB->mode = 1; MB->ph = ph;
+#ifdef TBBR_RTOS
+    tbbr_c1_sub_t = C1_T3();
+#endif
     csync();
     MB->req = MB->req + 1;
     csync();
@@ -127,7 +149,14 @@ void core1_submit_front(void *mem, s32 *in, u32 n, u32 ph)
 /* attend la fin du bloc soumis ; renvoie 0 si terminé, -1 si délai dépassé */
 int core1_wait(u32 spins)
 {
+#ifdef TBBR_RTOS
+    u32 t0 = C1_T3(), w, per = tbbr_audiodiag[2] ? tbbr_audiodiag[2] : 2742;
     while (MB->done != MB->req) { if (!spins--) return -1; }
+    w = (C1_T3() - t0) & 0xFFFFu;
+    if (w < 0x8000u) { if (w > tbbr_c1diag[4]) tbbr_c1diag[4] = w; if (w * 10 > per) tbbr_c1diag[5]++; }
+#else
+    while (MB->done != MB->req) { if (!spins--) return -1; }
+#endif
     csync();
     return 0;
 }

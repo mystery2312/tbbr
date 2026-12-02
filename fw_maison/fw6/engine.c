@@ -1187,7 +1187,7 @@ void engine_load_end(void)
  * Le NAM est réparti sur les deux cœurs : son « dsp » est sa moitié arrière (1er cœur), comptée avec les autres effets ;
  * sa moitié avant occupe NAM_C1_PCT % du 2e cœur. Un seul NAM par preset.
  * Tout bloc présent compte, même éteint (une scène peut le rallumer). */
-#define NAM_C1_PCT 92                                                  /* couches [0,19) : 91,7 % du 2e coeur, mesure sur la pedale */
+#define NAM_C1_PCT 82                                                  /* couches [0,17) : ~4,8 % par couche (19 couches : 91,7 % mesure) */
 int engine_dsp_total(int skip_lane, int skip_col)
 {
     int l, c, t = 0;
