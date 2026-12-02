@@ -25,7 +25,7 @@ try {
     if ($tags -contains $tag) { throw "la beta $tag existe deja : changer la version dans electron\package.json" }
 
     if (-not $NoBuild) {
-        powershell -ExecutionPolicy Bypass -File .\build_all.ps1
+        if ($fw[1].Value -eq 'fw7') { powershell -ExecutionPolicy Bypass -File .\build_all.ps1 -Fw7 } else { powershell -ExecutionPolicy Bypass -File .\build_all.ps1 }
         if ($LASTEXITCODE) { throw "build_all" }
     }
 

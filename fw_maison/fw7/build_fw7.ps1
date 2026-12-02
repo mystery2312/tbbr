@@ -4,6 +4,15 @@
 param([string]$Sdk, [string]$Tool, [string]$Pool1 = '0x28000', [string]$Pool2 = '0x18000', [switch]$Debug)   # -Debug : journal du SDK (+52 Ko)
 $ErrorActionPreference = 'Stop'
 $w = Split-Path -Parent $MyInvocation.MyCommand.Path
+# par défaut : variables TBBR_AC79_SDK / JL_PI32, sinon les outils locaux (tools_ext, non versionnés) trouvés en remontant
+if (-not $Sdk) { $Sdk = $env:TBBR_AC79_SDK }
+if (-not $Tool -and $env:JL_PI32) { $Tool = Join-Path $env:JL_PI32 'bin' }
+if (-not $Sdk -or -not $Tool) {
+    $d = $w; while ($d -and -not (Test-Path (Join-Path $d 'tools_ext'))) { $d = Split-Path -Parent $d }
+    if (-not $d) { throw "SDK AC79 / chaîne JieLi introuvables : -Sdk et -Tool (ou TBBR_AC79_SDK / JL_PI32)" }
+    if (-not $Sdk) { $Sdk = Join-Path $d 'tools_ext\ac79_sdk_full' }
+    if (-not $Tool) { $Tool = Join-Path $d 'tools_ext\jl_toolchain\extracted\C$\JL\pi32\bin' }
+}
 $mk = Join-Path $Sdk 'apps\demo\demo_ble\board\wl82'
 $text = Get-Content (Join-Path $mk 'Makefile') -Raw -Encoding UTF8
 # SDK V1.1.0 : bibliothèque C de la chaîne JieLi (C:/JL/pi32/pi32v2-include, pi32v2-lib/r3) -> chemins de la chaîne locale

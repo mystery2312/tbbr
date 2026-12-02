@@ -1,19 +1,29 @@
 # Reconstruit tout : firmware fw6 -> installateur -> application Electron portable -> APK Android -> site.
 # Usage : powershell -ExecutionPolicy Bypass -File blackbox\build_all.ps1
 # Prérequis Android : Android SDK + JDK 17 (voir android\build_apk.ps1).
+# -Fw7 : l'installateur embarque le firmware fw7 (fw_maison\fw7\build_fw7.ps1) au lieu de fw6.
+param([switch]$Fw7)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $fw = Join-Path $root 'blackbox\fw_maison\fw6'
 $inst = Join-Path $root 'blackbox\installer'
 $elec = Join-Path $root 'blackbox\electron'
 
-Write-Host "=== 1/4 firmware fw6 ==="
+Write-Host "=== 1/4 firmware fw6 (et générateurs : catalogue, presets d'usine, tables) ==="
 Push-Location $fw
 try { powershell -ExecutionPolicy Bypass -File .\build.ps1; if ($LASTEXITCODE) { throw "firmware" } } finally { Pop-Location }
+if ($Fw7) {
+    Write-Host "=== 1b firmware fw7 (Bluetooth, répartition 2) ==="
+    Push-Location (Join-Path $root 'blackbox\fw_maison\fw7')
+    try { powershell -ExecutionPolicy Bypass -File .\build_fw7.ps1; if ($LASTEXITCODE) { throw "firmware fw7" } } finally { Pop-Location }
+}
 
 Write-Host "=== 2/4 installateur firmware ==="
 Push-Location $inst
-try { powershell -ExecutionPolicy Bypass -File .\build_installer.ps1; if ($LASTEXITCODE) { throw "installateur" } } finally { Pop-Location }
+try {
+    if ($Fw7) { powershell -ExecutionPolicy Bypass -File .\build_installer.ps1 -Fw7 } else { powershell -ExecutionPolicy Bypass -File .\build_installer.ps1 }
+    if ($LASTEXITCODE) { throw "installateur" }
+} finally { Pop-Location }
 
 Write-Host "=== 3/4 application Electron ==="
 Push-Location $elec

@@ -16,7 +16,11 @@ try {
     $tags = gh release list --repo $repo --limit 100 --json tagName --jq '.[].tagName'
     if ($LASTEXITCODE) { throw "gh release list a échoué (connexion GitHub ?)" }
     if ($tags -contains $tag) { throw "la release $tag existe déjà : changer la version dans electron\package.json" }
-    if (-not $NoBuild) { powershell -ExecutionPolicy Bypass -File .\build_all.ps1; if ($LASTEXITCODE) { throw "build_all" } }
+    $fw7 = $fw[1].Value -eq 'fw7'                                        # 1re définition de FW_VERSION = fw7 (#ifdef TBBR_RTOS)
+    if (-not $NoBuild) {
+        if ($fw7) { powershell -ExecutionPolicy Bypass -File .\build_all.ps1 -Fw7 } else { powershell -ExecutionPolicy Bypass -File .\build_all.ps1 }
+        if ($LASTEXITCODE) { throw "build_all" }
+    }
     # tests de bout en bout (firmware émulé, app web, app de bureau, APK, ensemble) : rien n'est publié s'ils échouent
     powershell -ExecutionPolicy Bypass -File tests\e2e\run.ps1; if ($LASTEXITCODE) { throw "tests de bout en bout en échec : publication annulée" }
     $app = "electron\dist\BlackBox_TBBR_App_$ver.exe"
