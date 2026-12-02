@@ -31,7 +31,9 @@ try {
     $bad = git diff --cached --name-only | Where-Object { $_ -match 'save\.md|backup|\.am[23]Data$|\.nam$' }
     if ($bad) { git reset -q; throw "fichiers suspects, publication annulée : $bad" }
     if (git diff --cached --name-only) { git commit -q -m "Version $ver ($($fw[1].Value) $($fw[2].Value))"; }
-    git push -q origin main; if ($LASTEXITCODE) { throw "git push a échoué" }
+    # branche courante (prod-site = main public) poussée sur main ; jamais la branche locale « main » (ancien historique divergent)
+    git merge-base --is-ancestor origin/main HEAD; if ($LASTEXITCODE) { throw "HEAD ne descend pas de origin/main : récupérer le dépôt public d'abord" }
+    git push -q origin HEAD:main; if ($LASTEXITCODE) { throw "git push a échoué" }
     $tmp = Join-Path $env:TEMP "tbbr_release_$ver"
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     New-Item -ItemType Directory $tmp | Out-Null
