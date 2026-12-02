@@ -54,8 +54,11 @@ static void render_one(void)
    [0] [1] [4] remis à zéro toutes les 3750 demandes (~10 s). Période de référence : tbbr_audiodiag[2]. */
 #define C1_T3() ((*(volatile u32 *)0x10704u) & 0xFFFFu)
 volatile u32 tbbr_c1diag[8], tbbr_c1_sub_t;
+/* histogramme de la moitié avant (% de période) : < 70, 70-75, 75-80, 80-85, 85-90, 90-95, 95-100, 100-110, 110-125, >= 125 */
+volatile u32 tbbr_c1hist[10];
 extern volatile u32 tbbr_audiodiag[8];
 #endif
+volatile u32 tbbr_diag_flags;                                        /* commande 0x22 (main.c) : essais du cœur 1 (fw7) */
 void cpu1_main(void)
 {
     MB->alive = 1;
@@ -70,21 +73,43 @@ void cpu1_main(void)
             u32 t0 = C1_T3(), per = tbbr_audiodiag[2] ? tbbr_audiodiag[2] : 2742, dl = (t0 - tbbr_c1_sub_t) & 0xFFFFu, dd;
 #endif
             MB->busy = 1;
+#ifdef TBBR_RTOS
+            /* fw7 : interruptions du cœur 1 masquées pendant la NAM (instruction cli seule, sans le verrou bt_lock du SDK).
+               Sinon une interruption (dont le traitement peut attendre le verrou partagé tenu par le Bluetooth ou le système sur
+               le cœur 0) allongeait la moitié avant jusqu'à 125 % de la période : le 1er cœur attendait, craquements (mesuré le
+               2026-12-02). Code et données de la NAM en RAM : rien ne touche la flash. Drapeau 0x22 bit 0 = essai sans. */
+            u32 cl = !(tbbr_diag_flags & 1);
+            if (cl) __builtin_pi32v2_cli();
+#endif
             if (mem && MB->mode == 1) nam_front(mem, in, (int)n, (int)MB->ph);
             else if (mem) nam_run(mem, in, out, (int)n);
             else for (i = 0; i < n; i++) out[i] = in[i];
 #ifdef TBBR_RTOS
             dd = (C1_T3() - t0) & 0xFFFFu;
-            if (dl < 0x8000u) { if (dl > tbbr_c1diag[0]) tbbr_c1diag[0] = dl; if (dl * 4 > per) tbbr_c1diag[2]++; }
-            if (dd > tbbr_c1diag[1]) tbbr_c1diag[1] = dd;
-            if (dd * 100 > per * 95) tbbr_c1diag[3]++;
-            if (++tbbr_c1diag[6] >= 3750u) { tbbr_c1diag[6] = 0; tbbr_c1diag[0] = tbbr_c1diag[1] = tbbr_c1diag[4] = 0; }
-#endif
+            /* résultat publié AVANT de rouvrir les interruptions : une interruption en attente (et son éventuelle attente
+               du verrou du SDK) ne retarde plus le 1er cœur */
             MB->blocks++;
             MB->busy = 0;
             csync();
             MB->done = MB->req;
             csync();
+            if (cl) __builtin_pi32v2_sti();
+            {
+                u32 pc = dd * 100u / per, b;
+                b = pc < 70 ? 0 : pc < 100 ? 1 + (pc - 70) / 5 : pc < 110 ? 7 : pc < 125 ? 8 : 9;
+                tbbr_c1hist[b]++;
+            }
+            if (dl < 0x8000u) { if (dl > tbbr_c1diag[0]) tbbr_c1diag[0] = dl; if (dl * 4 > per) tbbr_c1diag[2]++; }
+            if (dd > tbbr_c1diag[1]) tbbr_c1diag[1] = dd;
+            if (dd * 100 > per * 95) tbbr_c1diag[3]++;
+            if (++tbbr_c1diag[6] >= 3750u) { tbbr_c1diag[6] = 0; tbbr_c1diag[0] = tbbr_c1diag[1] = tbbr_c1diag[4] = 0; }
+#else
+            MB->blocks++;
+            MB->busy = 0;
+            csync();
+            MB->done = MB->req;
+            csync();
+#endif
         } else if (RJ->active && RJ->prod < RJ_TOTAL && RJ->prod - RJ->cons < RJ_SLOTS) render_one();
         else MB->idle++;                                         /* chronomètre : tours d'attente */
     }
@@ -151,6 +176,9 @@ int core1_wait(u32 spins)
 {
 #ifdef TBBR_RTOS
     u32 t0 = C1_T3(), w, per = tbbr_audiodiag[2] ? tbbr_audiodiag[2] : 2742;
+    if (tbbr_diag_flags & 2) {                                       /* essai : attente douce (moins d'accès à la RAM partagée) */
+        while (MB->done != MB->req) { volatile u32 z; if (!spins--) return -1; for (z = 0; z < 24; z++) { } }
+    } else
     while (MB->done != MB->req) { if (!spins--) return -1; }
     w = (C1_T3() - t0) & 0xFFFFu;
     if (w < 0x8000u) { if (w > tbbr_c1diag[4]) tbbr_c1diag[4] = w; if (w * 10 > per) tbbr_c1diag[5]++; }

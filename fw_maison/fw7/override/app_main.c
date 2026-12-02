@@ -173,10 +173,14 @@ volatile u32 tbbr_alnk_irqs, tbbr_audio_mode;                     /* mode 1 = in
 static volatile u32 tbbr_init_done;
 /* diagnostic des craquements : instant de l'interruption (TIMER3) ; tbbr_audiodiag (lisible par la commande 0x15) :
    [0] retard max interruption -> début du traitement, [1] durée max du traitement, [2] période d'un bloc,
-   [3] blocs en retard (retard + durée > période : la moitié traitée a déjà été reprise par le DMA), en pas du TIMER3 ;
-   remis à zéro toutes les ~10 s sauf [3]. */
+   [3] blocs allongés (retard + traitement complet > période : le bloc suivant démarre en retard), en pas du TIMER3 ;
+   [5] VRAIS débordements (retard + son du bloc > période : la moitié a déjà été reprise par le DMA -> craquement),
+   [6] durée max du son seul (process_half), [7] durée max du reste (boutons, batterie, USB, Bluetooth, protocole) ;
+   [0] [1] [6] [7] remis à zéro toutes les ~10 s. */
 volatile u32 tbbr_audiodiag[8];
-static volatile u32 tbbr_irq_t;
+static volatile u32 tbbr_irq_t, tbbr_proc_t;
+static u32 tb_now(void);
+void tbbr_proc_done(void) { tbbr_proc_t = tb_now(); }            /* main.c : fin de process_half (son du bloc écrit) */
 static u32 tb_now(void);
 ___interrupt static void tbbr_alnk_isr(void)
 {
@@ -195,10 +199,6 @@ static void tbbr_audio_task(void *p)
 #endif     /* l'écran passe à TBBR */
     tbbr_fw_init();
     printf("horloge : %d MHz\n", clock_set_mhz(396));              /* comme fw6 : après l'init audio / USB */
-    {   /* diagnostic : horloges vues par le SDK (Hz) dans tbbr_audiodiag[5..7] : processeur, bus HSB, bus LSB */
-        extern int clk_get(const char *name);
-        tbbr_audiodiag[5] = (u32)clk_get("sys"); tbbr_audiodiag[6] = (u32)clk_get("hsb"); tbbr_audiodiag[7] = (u32)clk_get("lsb");
-    }
     tbbr_mark(40);
     os_sem_create(&tbbr_audio_sem, 0);
     request_irq(IRQ_ALNK_IDX, 6, tbbr_alnk_isr, 0);
@@ -219,8 +219,15 @@ static void tbbr_audio_task(void *p)
             a = tb_now();
             lat = (a - tbbr_irq_t) & 0xFFFFu;
             if (lat > 0x8000u) lat = 0;                                 /* interruption arrivée après le début : pas un retard */
+            tbbr_proc_t = a;
             if (!tbbr_audio_block()) continue;                          /* 2e IRQ de la même moitié */
             d = (tb_now() - a) & 0xFFFFu;
+            {   /* son seul (jusqu'à tbbr_proc_done) et reste */
+                u32 pr = (tbbr_proc_t - a) & 0xFFFFu, ex = d > pr ? d - pr : 0;
+                if (pr > tbbr_audiodiag[6]) tbbr_audiodiag[6] = pr;
+                if (ex > tbbr_audiodiag[7]) tbbr_audiodiag[7] = ex;
+                if (tbbr_audiodiag[2] && lat + pr > tbbr_audiodiag[2]) tbbr_audiodiag[5]++;
+            }
             if (have) {
                 u32 p = (a - prev) & 0xFFFFu;
                 if (lat > tbbr_audiodiag[0]) tbbr_audiodiag[0] = lat;
@@ -231,7 +238,7 @@ static void tbbr_audio_task(void *p)
                     tbbr_audiodiag[3]++;
                     { extern void tbbr_late(void); tbbr_late(); }      /* « retards » de bbc stats */
                 }
-                if (++tbbr_audiodiag[4] >= 3750u) { tbbr_audiodiag[4] = 0; tbbr_audiodiag[0] = 0; tbbr_audiodiag[1] = 0; }
+                if (++tbbr_audiodiag[4] >= 3750u) { tbbr_audiodiag[4] = 0; tbbr_audiodiag[0] = 0; tbbr_audiodiag[1] = 0; tbbr_audiodiag[6] = 0; tbbr_audiodiag[7] = 0; }
                 if (p) { u32 pc = d * 100u / p; if (pc > worst) worst = pc; }
                 busy += d; span += p;
                 if (++n >= 375u) {

@@ -45,7 +45,7 @@ enum { RB_MAGIC = 0, RB_BOOTS, RB_STAGE, RB_HALVES, RB_EXIT, RB_OVERRUNS, RB_TIM
 enum { RB_PEXIT = 26, RB_PUP, RB_PSTAGE, RB_PMARK, RB_PLOAD };   /* démarrage précédent : cause, durée (blocs), étape, marqueur, charge max */
 #define FW_MAGIC 0x46573452u                    /* "R4WF" */
 #ifdef TBBR_RTOS
-#define FW_VERSION "TBBR fw7 0.8"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
+#define FW_VERSION "TBBR fw7 0.11"                                       /* fw7 : sources de fw6 sur le SDK (Bluetooth), répartition 2 */
 #else
 #define FW_VERSION "TBBR fw6 0.20"
 #endif
@@ -88,7 +88,7 @@ struct st {
     /* charge processeur */
     u32 spin, spin_base, spin_min, drew, calib, load, load_win;
     /* batterie (PC09 = batterie / 2, cf. mesure sur la pédale) */
-    u32 batt_pct, batt_mv, batt_raw;
+    u32 batt_pct, batt_mv, batt_raw, batt_acc;
     /* USB / Bluetooth */
     u32 usb, sof_last, sof_stable, bt_on, bt_paired, hold_home;
     u32 hold_cat; s32 hold_cat_key;              /* maintien d'une touche FX..CAB = gestion des blocs */
@@ -661,10 +661,16 @@ static void housekeeping(u32 pk)
             if (u != S->usb) { S->usb = u; ui_usb((int)u); }
         }
     }
-    if ((S->tick & 255) == 100) {                                    /* batterie : PC09 = VBAT / 2, ~0,7 s */
-        u32 raw = (adc_read(8) + adc_read(8) + adc_read(8) + adc_read(8)) >> 2;
+    {   /* batterie : PC09 = VBAT / 2, ~0,7 s ; une conversion par bloc sur 4 blocs (101, 103, 105, 107 : jamais avec les
+           boutons ni le MASTER) : 4 conversions d'affilée allongeaient un bloc sur 256 et le faisaient déborder (craquements) */
+        u32 ph = S->tick & 255;
+        if (ph == 101 || ph == 103 || ph == 105) S->batt_acc += adc_read(8);
+    }
+    if ((S->tick & 255) == 107) {
+        u32 raw = (S->batt_acc + adc_read(8)) >> 2;
         u32 mv = raw * 6600u / 1023u;
         int p;
+        S->batt_acc = 0;
         S->batt_raw = raw;
         S->batt_mv = S->batt_mv ? (S->batt_mv * 7 + mv) / 8 : mv;   /* lissage lent */
         p = batt_pct(S->batt_mv);
@@ -1013,6 +1019,13 @@ void proto_sysex(const u8 *m, u32 n)
         for (k = 0; k < 14; k++) put32(io_buf + 5 * k, dg[k]);
         reply(0x21, io_buf, 70);
         break; }
+    case 0x22: {                                                /* DRAPEAUX DE TEST valeur(1) (fw7, core1.c) : bit 0 = interruptions du cœur 1
+                                                                   LIBRES pendant la NAM (essai ; masquées par défaut) ; bit 1 = attente douce du cœur 0. Renvoie la valeur */
+        extern volatile u32 tbbr_diag_flags;
+        if (n >= 7) tbbr_diag_flags = m[5];
+        put32(io_buf, tbbr_diag_flags);
+        reply(0x22, io_buf, 5);
+        break; }
     case 0x20: {                                                /* HORLOGE mhz(2 x 7 bits) : 0 = lecture seule ; renvoie (résultat, MHz) */
         int clock_set_mhz(u32 mhz);
         u32 clock_mhz(void), mhz = n >= 8 ? (u32)m[5] | ((u32)m[6] << 7) : 0;
@@ -1155,6 +1168,9 @@ int tbbr_audio_block(void)
         last_half = h;
     }
     pk = process_half();
+#ifdef TBBR_RTOS
+    { void tbbr_proc_done(void); tbbr_proc_done(); }                /* fw7 : fin du son du bloc (mesure des vrais débordements) */
+#endif
     RB[RB_HALVES] += 1;
     RB[RB_DRAW] = S->pix | (S->drawing << 31);
     housekeeping(pk);
